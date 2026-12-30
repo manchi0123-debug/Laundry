@@ -1,0 +1,3088 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>飯店洗衣達人：3D 情境練習</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #1e2430;
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    }
+    #canvas-wrap { position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; }
+
+    /* 頂部懸浮 HUD */
+    #hud {
+      position: fixed; top: 0; left: 0; right: 0;
+      display: none; flex-direction: column; align-items: center;
+      padding: 12px 16px; pointer-events: none; z-index: 10; gap: 10px;
+    }
+    .hud-top-row {
+      width: 100%; max-width: 1100px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .hud-badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .badge {
+      background: rgba(255, 255, 255, 0.92); color: #1e293b;
+      padding: 8px 16px; border-radius: 999px; font-weight: 800; font-size: 18px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.18); border: 2px solid #e2e8f0;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .badge.score { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
+    .hud-actions { display: flex; gap: 8px; pointer-events: auto; }
+    .icon-btn {
+      min-width: 56px; height: 56px; border-radius: 16px; border: 2px solid #cbd5e1;
+      background: rgba(255, 255, 255, 0.95); color: #0f172a;
+      font-size: 20px; font-weight: 800; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.18); padding: 0 14px; gap: 6px;
+    }
+    .icon-btn:active { transform: scale(0.95); }
+
+    /* 指令橫幅 */
+    #instruction-banner {
+      background: rgba(15, 23, 42, 0.9); color: #ffffff;
+      padding: 12px 24px; border-radius: 20px; border: 3px solid #38bdf8;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+      display: flex; align-items: center; gap: 14px; pointer-events: auto;
+      max-width: 92vw;
+    }
+    #instruction-text { font-size: clamp(20px, 3vw, 28px); font-weight: 900; letter-spacing: 0.5px; }
+    .color-chip {
+      display: inline-block; width: 28px; height: 28px; border-radius: 8px;
+      border: 3px solid #fff; vertical-align: middle; box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    }
+    .replay-btn {
+      min-width: 56px; min-height: 56px; border-radius: 14px; border: none;
+      background: #38bdf8; color: #0f172a; font-size: 24px; font-weight: 900;
+      cursor: pointer; flex-shrink: 0;
+    }
+    .replay-btn:active { transform: scale(0.94); }
+
+    /* 第 3 關與第 5-1 關底部操作按鈕 */
+    .bottom-controls {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      display: none; gap: 18px; z-index: 15; width: min(92vw, 680px);
+    }
+    .action-btn {
+      flex: 1; min-height: 70px; border-radius: 20px; border: 3px solid #fff;
+      font-size: clamp(20px, 3.2vw, 26px); font-weight: 900; color: #fff;
+      cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    .action-btn:active { transform: scale(0.95); }
+    .action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .action-btn.hand { background: #0284c7; }
+    .action-btn.machine { background: #059669; }
+    .action-btn.scrub { background: #0284c7; }
+    .action-btn.spin { background: #7c3aed; }
+    .action-btn.washer { background: #059669; }
+    .choice-row { display: none; flex-direction: column; gap: 10px; }
+    .choice-row.show { display: flex; }
+    .action-btn.clip { background: #ea580c; }
+    .action-btn.hanger { background: #0284c7; }
+    .action-btn.hint-glow {
+      box-shadow: 0 0 0 5px #facc15, 0 0 24px rgba(250, 204, 21, 0.9);
+      animation: btnPulse 0.9s infinite alternate;
+    }
+    @keyframes btnPulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.04); }
+    }
+
+    /* 底部回饋訊息 */
+    #toast {
+      position: fixed; bottom: 108px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.94); color: #fff;
+      padding: 14px 28px; border-radius: 18px; font-size: 22px; font-weight: 800;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.32); z-index: 20;
+      opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+      max-width: 90vw; text-align: center; border: 3px solid transparent;
+    }
+    #toast.show { opacity: 1; }
+    #toast.good { background: #065f46; border-color: #34d399; }
+    #toast.hint { background: #78350f; border-color: #fbbf24; }
+
+    /* 全畫面遮罩（首頁、過關、結算） */
+    .overlay {
+      position: fixed; inset: 0; z-index: 30;
+      background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(5px);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .overlay.hidden { display: none; }
+    .card {
+      background: #ffffff; color: #0f172a; width: 100%; max-width: 620px;
+      border-radius: 28px; padding: 26px 24px; text-align: center;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.38); border: 4px solid #e2e8f0;
+      max-height: 92vh; overflow-y: auto;
+    }
+    .card h1 { margin: 0 0 10px; font-size: clamp(26px, 4.5vw, 34px); color: #0f172a; }
+    .card p { margin: 0 0 16px; font-size: 17px; line-height: 1.55; color: #334155; }
+    .btn-group { display: flex; flex-direction: column; gap: 9px; }
+    .big-btn {
+      width: 100%; min-height: 56px; border-radius: 18px; border: none;
+      font-size: 19px; font-weight: 900; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      box-shadow: 0 5px 0 rgba(0,0,0,0.16); transition: transform 0.1s;
+    }
+    .big-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0,0,0,0.16); }
+    .big-btn.primary { background: #2563eb; color: #fff; }
+    .big-btn.secondary { background: #e0f2fe; color: #0369a1; border: 2px solid #7dd3fc; }
+    .big-btn.green { background: #10b981; color: #fff; }
+    .score-box {
+      background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 18px;
+      padding: 16px; margin: 14px 0 20px; font-size: 20px; line-height: 1.8; font-weight: 700;
+    }
+    .best-note { margin-top: 14px; font-size: 16px; color: #64748b; font-weight: 700; }
+
+    /* WebGL 錯誤提示 */
+    #error-fallback {
+      display: none; position: fixed; inset: 0; z-index: 99;
+      background: #0f172a; color: #fff; align-items: center; justify-content: center;
+      padding: 24px; text-align: center; font-size: 22px;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <!-- 遊戲中懸浮介面 -->
+  <div id="hud">
+    <div class="hud-top-row">
+      <div class="hud-badges">
+        <div class="badge" id="badge-level">第 1 關：走廊收衣</div>
+        <div class="badge" id="badge-progress">第 1 / 5 題</div>
+        <div class="badge score" id="badge-score">⭐ 0 分</div>
+      </div>
+      <div class="hud-actions">
+        <button class="icon-btn" id="btn-mute" title="聲音開關">🔊 聲音開</button>
+        <button class="icon-btn" id="btn-home" title="回首頁">🏠 首頁</button>
+      </div>
+    </div>
+    <div id="instruction-banner">
+      <span id="instruction-text">請撿起淺色衣服</span>
+      <button class="replay-btn" id="btn-replay" title="再聽一次">🔊</button>
+    </div>
+  </div>
+
+  <!-- 第 3 關底部左右操作按鈕 -->
+  <div class="bottom-controls" id="l3-controls">
+    <button class="action-btn hand" id="btn-l3-hand">⬅ 移到手洗盆</button>
+    <button class="action-btn machine" id="btn-l3-machine">移到洗衣機 ➡</button>
+  </div>
+
+  <!-- 第 5-1 關底部操作按鈕 -->
+  <div class="bottom-controls" id="l5-controls">
+    <button class="action-btn scrub" id="btn-l5-scrub">🫧 搓洗衣服 (0 / 5)</button>
+    <button class="action-btn spin" id="btn-l5-spin" disabled>➡ 投入脫水機</button>
+  </div>
+
+  <!-- 第 5-2 關底部操作按鈕 -->
+  <div class="bottom-controls" id="l52-controls">
+    <button class="action-btn washer" id="btn-l52-put">➡ 把衣服放入洗衣機 (0 / 5)</button>
+  </div>
+
+  <!-- 第 6 關底部操作按鈕 -->
+  <div class="bottom-controls" id="l6-controls">
+    <button class="action-btn clip" id="btn-l6-clip">🧷 衣架＋衣夾</button>
+    <button class="action-btn hanger" id="btn-l6-hanger">👕 衣架</button>
+  </div>
+
+  <!-- 回饋訊息 -->
+  <div id="toast"></div>
+
+  <!-- 首頁遮罩 -->
+  <div class="overlay" id="screen-start">
+    <div class="card">
+      <h1>🧺 飯店洗衣達人 3D</h1>
+      <p>
+        依照洗衣規範完成六項任務（滿分 100 分）：<br>
+        <strong>第 1 關</strong>：飯店走廊撿起指定顏色的衣服（5 題／10 分）<br>
+        <strong>第 2 關</strong>：洗衣房找出隆起的口袋挑出物品（5 題／10 分）<br>
+        <strong>第 3 關</strong>：接住落下衣物分辨手洗或機洗（5 題／10 分）<br>
+        <strong>第 4 關</strong>：洗衣房用去漬筆去除髒污（10 件／20 分）<br>
+        <strong>第 5 關（擇一）</strong>：5-1 手洗 或 5-2 機洗衣物（5 件／15 分）<br>
+        <strong>第 6 關</strong>：晒衣場選擇晾曬方式（7 件／35 分）
+      </p>
+      <div class="btn-group">
+        <button class="big-btn primary" id="start-all">▶ 開始挑戰（第 1 → 2 → 3 → 4 → 5 → 6 關）</button>
+        <button class="big-btn secondary" id="start-l1">單獨練習第 1 關：走廊收衣</button>
+        <button class="big-btn secondary" id="start-l2">單獨練習第 2 關：口袋檢查</button>
+        <button class="big-btn secondary" id="start-l3">單獨練習第 3 關：手洗／機洗分類</button>
+        <button class="big-btn secondary" id="start-l4">單獨練習第 4 關：衣物去漬</button>
+        <button class="big-btn secondary" id="start-l5">單獨練習第 5-1 關：手洗衣物</button>
+        <button class="big-btn secondary" id="start-l52">單獨練習第 5-2 關：機洗衣物</button>
+        <button class="big-btn secondary" id="start-l6">單獨練習第 6 關：曬衣服</button>
+      </div>
+      <div class="best-note" id="best-score-note">本機最高分：0 / 100 分</div>
+    </div>
+  </div>
+
+  <!-- 關卡轉換遮罩 -->
+  <div class="overlay hidden" id="screen-next">
+    <div class="card">
+      <h1 id="next-title">🎉 第 1 關完成！</h1>
+      <div class="score-box" id="next-score-detail"></div>
+      <p id="next-desc"></p>
+      <div class="btn-group">
+        <button class="big-btn green" id="btn-go-next">➡ 前往下一關</button>
+        <div class="choice-row" id="l5-choice-row">
+          <button class="big-btn primary" id="btn-choose-51">🫧 前往第 5-1 關：手洗衣物（搓 5 下＋脫水）</button>
+          <button class="big-btn green" id="btn-choose-52">🌀 前往第 5-2 關：機洗衣物（放入洗衣機）</button>
+        </div>
+        <button class="big-btn secondary" id="btn-next-home">回首頁</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 總結算遮罩 -->
+  <div class="overlay hidden" id="screen-end">
+    <div class="card">
+      <h1>🏆 練習完成！</h1>
+      <div class="score-box" id="end-score-detail"></div>
+      <div class="btn-group">
+        <button class="big-btn primary" id="btn-restart">↻ 再玩一次</button>
+        <button class="big-btn secondary" id="btn-end-home">🏠 回到首頁</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="error-fallback">無法啟動 3D 畫面，請確認瀏覽器支援 WebGL 或重新整理頁面。</div>
+
+  <script>
+    // =========================================================================
+    // 1. 音效與語音朗讀 (zh-TW) 與防連點工具
+    // =========================================================================
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function ensureAudio() {
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playTone(type) {
+      if (!soundEnabled) return;
+      ensureAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      if (type === 'good') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.09);
+        osc.frequency.setValueAtTime(783.99, now + 0.18);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        osc.start(now);
+        osc.stop(now + 0.42);
+      } else if (type === 'scrub') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.setValueAtTime(760, now + 0.08);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.start(now);
+        osc.stop(now + 0.22);
+      } else if (type === 'spin') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(580, now + 0.55);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+        osc.start(now);
+        osc.stop(now + 0.72);
+      } else if (type === 'hint') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(290, now);
+        osc.frequency.setValueAtTime(240, now + 0.12);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.start(now);
+        osc.stop(now + 0.28);
+      } else if (type === 'win') {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+          const o = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          o.type = 'triangle';
+          o.frequency.value = f;
+          o.connect(g); g.connect(audioCtx.destination);
+          g.gain.setValueAtTime(0.14, now + idx * 0.1);
+          g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.1 + 0.35);
+          o.start(now + idx * 0.1);
+          o.stop(now + idx * 0.1 + 0.35);
+        });
+      }
+    }
+
+    let currentPromptSpeech = '';
+    function speak(text) {
+      if (!soundEnabled || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'zh-TW';
+        u.rate = 0.95;
+        u.pitch = 1.02;
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+
+    let toastTimer = null;
+    function showToast(msg, kind = 'good', duration = 1800) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = 'show ' + kind;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.className = ''; }, duration);
+    }
+
+    // =========================================================================
+    // 2. 遊戲狀態
+    // =========================================================================
+    const TOTAL_Q = 5;
+    const TOTAL_L4 = 10;
+    const TOTAL_L5 = 5;
+    const TOTAL_L6 = 7;
+    const state = {
+      mode: 'home', // home | level1 | level2 | level3 | level4 | level5_1 | level5_2 | level6 | transition | end
+      nextStage: 'level2',
+      playAll: true,
+      singleStage: 'level1',
+      qIndex: 0,
+      l1Score: 0,
+      l2Score: 0,
+      l3Score: 0,
+      l4Score: 0,
+      l5Score: 0,
+      l6Score: 0,
+      l5Branch: '5-1', // '5-1' | '5-2'
+      l4StainsLeft: 2,
+      l5ScrubCount: 0,
+      l5Phase: 'scrub', // scrub | spin
+      wrongCount: 0,
+      isLocked: false,
+      lastClickAt: 0,
+      targetType: null,
+      currentItemName: '',
+      camTargetZ: 0,
+      camTargetX: 0,
+      camTargetY: 1.55,
+      lookTarget: new THREE.Vector3(0, 0.5, -5)
+    };
+
+    const BEST_KEY = 'hotel_laundry_3d_best_v5';
+    function getBestScore() {
+      try { return parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; }
+      catch (e) { return 0; }
+    }
+    function setBestScore(val) {
+      try {
+        if (val > getBestScore()) localStorage.setItem(BEST_KEY, String(val));
+      } catch (e) {}
+      document.getElementById('best-score-note').textContent = `本機最高分：${getBestScore()} / 100 分`;
+    }
+    setBestScore(0);
+
+    // =========================================================================
+    // 3. Three.js 初始化
+    // =========================================================================
+    const wrap = document.getElementById('canvas-wrap');
+    let renderer, scene, camera;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      wrap.appendChild(renderer.domElement);
+    } catch (e) {
+      document.getElementById('error-fallback').style.display = 'flex';
+      throw e;
+    }
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xebe4d8);
+
+    camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 1.55, 2.5);
+    scene.add(camera);
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.74);
+    scene.add(ambient);
+    const dirLight = new THREE.DirectionalLight(0xfff7e6, 0.85);
+    dirLight.position.set(5, 10, 6);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    scene.add(dirLight);
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    const l1Group = new THREE.Group();
+    const l2Group = new THREE.Group();
+    const l3Group = new THREE.Group();
+    const l4Group = new THREE.Group();
+    const l5Group = new THREE.Group();
+    const l52Group = new THREE.Group();
+    const l6Group = new THREE.Group();
+    scene.add(l1Group);
+    scene.add(l2Group);
+    scene.add(l3Group);
+    scene.add(l4Group);
+    scene.add(l5Group);
+    scene.add(l52Group);
+    scene.add(l6Group);
+
+    // 手中 3D 洗衣籃（第 1 關顯示）
+    const basketGroup = new THREE.Group();
+    camera.add(basketGroup);
+    basketGroup.position.set(0, -0.58, -1.05);
+    basketGroup.rotation.x = 0.28;
+    const basketClothesInside = new THREE.Group();
+    basketGroup.add(basketClothesInside);
+
+    function buildBasket() {
+      const mat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.5 });
+      const rimMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4 });
+      const bottom = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.04, 0.46), mat);
+      bottom.position.y = -0.15;
+      basketGroup.add(bottom);
+      const wallF = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.28, 0.04), mat);
+      wallF.position.set(0, 0, 0.23);
+      basketGroup.add(wallF);
+      const wallB = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.28, 0.04), mat);
+      wallB.position.set(0, 0, -0.23);
+      basketGroup.add(wallB);
+      const wallL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.28, 0.46), mat);
+      wallL.position.set(-0.34, 0, 0);
+      basketGroup.add(wallL);
+      const wallR = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.28, 0.46), mat);
+      wallR.position.set(0.34, 0, 0);
+      basketGroup.add(wallR);
+      const rimF = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.05, 0.06), rimMat);
+      rimF.position.set(0, 0.14, 0.24);
+      basketGroup.add(rimF);
+      const rimB = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.05, 0.06), rimMat);
+      rimB.position.set(0, 0.14, -0.24);
+      basketGroup.add(rimB);
+      const rimL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.52), rimMat);
+      rimL.position.set(-0.36, 0.14, 0);
+      basketGroup.add(rimL);
+      const rimR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.52), rimMat);
+      rimR.position.set(0.36, 0.14, 0);
+      basketGroup.add(rimR);
+    }
+    buildBasket();
+    basketGroup.visible = false;
+
+    function makeTextTexture(text, bg, fg, w = 256, h = 128, fontSize = 68) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = fg; ctx.lineWidth = 8; ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = fg; ctx.font = `bold ${fontSize}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, w / 2, h / 2 + 4);
+      return new THREE.CanvasTexture(c);
+    }
+
+    // 共用泡泡粒子產生器（第 4、5-1 關）
+    function spawnBubblesIn(parentGroup, worldPos, count = 8, spread = 0.26) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92 });
+      for (let i = 0; i < count; i++) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.045 + Math.random() * 0.04, 10, 10), mat);
+        b.position.copy(worldPos);
+        b.position.x += (Math.random() - 0.5) * spread;
+        b.position.z += (Math.random() - 0.5) * spread;
+        b.position.y += 0.08;
+        parentGroup.add(b);
+        const startTime = performance.now();
+        const vy = 0.009 + Math.random() * 0.01;
+        activeAnims.push(now => {
+          const t = Math.min(1, (now - startTime) / 600);
+          b.position.y += vy;
+          const sc = 1 - t * 0.68;
+          b.scale.set(sc, sc, sc);
+          if (t >= 1) {
+            parentGroup.remove(b);
+            return true;
+          }
+          return false;
+        });
+      }
+    }
+
+    // =========================================================================
+    // 4. 第 1 關場景：飯店走廊
+    // =========================================================================
+    let l1Interactive = [];
+    let l1ActiveGarments = [];
+    let l1GlowRing = null;
+
+    function buildLevel1Scene() {
+      l1Group.clear();
+      const length = 36;
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.6, length),
+        new THREE.MeshStandardMaterial({ color: 0x8b6f5c, roughness: 0.9 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(0, 0, -length / 2 + 4);
+      floor.receiveShadow = true;
+      l1Group.add(floor);
+
+      const runner = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.6, length),
+        new THREE.MeshStandardMaterial({ color: 0xb89b82, roughness: 0.95 })
+      );
+      runner.rotation.x = -Math.PI / 2;
+      runner.position.set(0, 0.006, -length / 2 + 4);
+      runner.receiveShadow = true;
+      l1Group.add(runner);
+
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xf4eee1, roughness: 0.85 });
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.6, length), wallMat);
+      leftWall.position.set(-2.8, 1.8, -length / 2 + 4);
+      l1Group.add(leftWall);
+
+      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.6, length), wallMat);
+      rightWall.position.set(2.8, 1.8, -length / 2 + 4);
+      l1Group.add(rightWall);
+
+      const ceiling = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.8, length),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 })
+      );
+      ceiling.rotation.x = Math.PI / 2;
+      ceiling.position.set(0, 3.5, -length / 2 + 4);
+      l1Group.add(ceiling);
+
+      const endWall = new THREE.Mesh(new THREE.BoxGeometry(5.8, 3.6, 0.3), wallMat);
+      endWall.position.set(0, 1.8, -length + 4);
+      l1Group.add(endWall);
+
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x4e3629, roughness: 0.7 });
+      [-2.69, 2.69].forEach(x => {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, length), baseMat);
+        base.position.set(x, 0.11, -length / 2 + 4);
+        l1Group.add(base);
+      });
+
+      const doorMat = new THREE.MeshStandardMaterial({ color: 0x5c3d2e, roughness: 0.6 });
+      const handleMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7, roughness: 0.3 });
+      const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+
+      for (let i = 0; i < 5; i++) {
+        const z = -i * 5.6 - 2;
+        const side = i % 2 === 0 ? -1 : 1;
+        const doorX = side * 2.68;
+
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.25, 1.15), doorMat);
+        door.position.set(doorX, 1.125, z);
+        l1Group.add(door);
+
+        const handle = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), handleMat);
+        handle.position.set(doorX - side * 0.08, 1.0, z + 0.42);
+        l1Group.add(handle);
+
+        const signTex = makeTextTexture(String(301 + i), '#1e293b', '#f8fafc');
+        const sign = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.55, 0.28),
+          new THREE.MeshBasicMaterial({ map: signTex })
+        );
+        sign.position.set(doorX - side * 0.06, 2.55, z);
+        sign.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+        l1Group.add(sign);
+
+        const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.06, 20), lampMat);
+        lamp.position.set(0, 3.46, z + 0.5);
+        l1Group.add(lamp);
+
+        const sconce = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.14), lampMat);
+        sconce.position.set(side * 2.62, 2.1, z - 1.3);
+        l1Group.add(sconce);
+      }
+
+      l1GlowRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.45, 0.62, 32),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+      );
+      l1GlowRing.rotation.x = -Math.PI / 2;
+      l1GlowRing.position.y = 0.02;
+      l1GlowRing.visible = false;
+      l1Group.add(l1GlowRing);
+    }
+
+    function createGarmentMesh(colorHex, labelName, isDark) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.88 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.72), mat);
+      body.position.y = 0.07;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      g.add(body);
+
+      const sleeveL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.26), mat);
+      sleeveL.position.set(-0.38, 0.06, -0.14);
+      sleeveL.rotation.y = 0.35;
+      sleeveL.castShadow = true;
+      g.add(sleeveL);
+
+      const sleeveR = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.26), mat);
+      sleeveR.position.set(0.38, 0.06, -0.14);
+      sleeveR.rotation.y = -0.35;
+      sleeveR.castShadow = true;
+      g.add(sleeveR);
+
+      const collar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.11, 0.05, 16),
+        new THREE.MeshStandardMaterial({ color: isDark ? 0x111827 : 0xe2e8f0 })
+      );
+      collar.position.set(0, 0.14, -0.26);
+      g.add(collar);
+
+      const hit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.5, 0.95),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hit.position.y = 0.18;
+      hit.userData = { parentGroup: g, colorType: isDark ? 'dark' : 'light', label: labelName, colorHex };
+      g.add(hit);
+
+      return { group: g, hitbox: hit };
+    }
+
+    const LIGHT_PALETTE = [
+      { color: 0xf8fafc, name: '白色上衣' },
+      { color: 0xf3e8d2, name: '米白上衣' },
+      { color: 0xdbeafe, name: '淺藍上衣' },
+      { color: 0xfce7f3, name: '淺粉上衣' },
+      { color: 0xfef9c3, name: '淡黃上衣' }
+    ];
+    const DARK_PALETTE = [
+      { color: 0x1f2937, name: '黑色上衣' },
+      { color: 0x1e3a5f, name: '深藍上衣' },
+      { color: 0x4b5563, name: '深灰上衣' },
+      { color: 0x442c1e, name: '深咖啡上衣' },
+      { color: 0x1a3c34, name: '墨綠上衣' }
+    ];
+
+    const l1Questions = [
+      { target: 'light', room: 301 },
+      { target: 'dark',  room: 302 },
+      { target: 'light', room: 303 },
+      { target: 'dark',  room: 304 },
+      { target: 'light', room: 305 }
+    ];
+
+    function clearL1Garments() {
+      l1ActiveGarments.forEach(g => l1Group.remove(g));
+      l1ActiveGarments = [];
+      l1Interactive = [];
+      if (l1GlowRing) l1GlowRing.visible = false;
+    }
+
+    function setupL1Question(index) {
+      clearL1Garments();
+      state.wrongCount = 0;
+      const q = l1Questions[index];
+      state.targetType = q.target;
+
+      const z = -index * 5.6 - 2.3;
+      state.camTargetZ = z + 2.7;
+      state.camTargetX = 0;
+      state.camTargetY = 1.62;
+      state.lookTarget.set(0, 0.25, z - 0.3);
+
+      const correctPool = q.target === 'light' ? LIGHT_PALETTE : DARK_PALETTE;
+      const wrongPool = q.target === 'light' ? DARK_PALETTE : LIGHT_PALETTE;
+      const picked = [
+        { ...correctPool[index % correctPool.length], isDark: q.target === 'dark' },
+        { ...wrongPool[index % wrongPool.length], isDark: q.target !== 'dark' },
+        { ...wrongPool[(index + 2) % wrongPool.length], isDark: q.target !== 'dark' }
+      ];
+      picked.sort(() => Math.random() - 0.5);
+      const xPositions = [-1.05, 0.0, 1.05];
+
+      picked.forEach((item, idx) => {
+        const built = createGarmentMesh(item.color, item.name, item.isDark);
+        built.group.position.set(xPositions[idx], 0, z + (idx === 1 ? -0.15 : 0.1));
+        built.group.rotation.y = (Math.random() - 0.5) * 0.5;
+        l1Group.add(built.group);
+        l1ActiveGarments.push(built.group);
+        l1Interactive.push(built.hitbox);
+      });
+
+      const isLight = q.target === 'light';
+      const label = isLight ? '淺色' : '深色';
+      const chipColor = isLight ? '#f8fafc' : '#1e293b';
+      document.getElementById('badge-level').textContent = `第 1 關：走廊收衣（${q.room} 房）`;
+      document.getElementById('badge-progress').textContent = `第 ${index + 1} / ${TOTAL_Q} 題`;
+      document.getElementById('instruction-text').innerHTML =
+        `請撿起 <span class="color-chip" style="background:${chipColor}"></span> <strong>${label}</strong> 衣服`;
+
+      currentPromptSpeech = `${q.room} 號房門口，請撿起${label}衣服`;
+      speak(currentPromptSpeech);
+    }
+
+    // 共用洗衣房背景建構器（第 2、4 關使用）
+    function addLaundryRoomBackdrop(group) {
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 14),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      group.add(floor);
+
+      const backWall = new THREE.Mesh(
+        new THREE.BoxGeometry(14, 5, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.8 })
+      );
+      backWall.position.set(0, 2.5, -3.6);
+      group.add(backWall);
+
+      [-2.1, 2.1].forEach(x => {
+        const machine = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(1.5, 1.8, 1.2),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 })
+        );
+        body.position.y = 0.9;
+        body.castShadow = true;
+        machine.add(body);
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(1.42, 0.26, 0.08),
+          new THREE.MeshStandardMaterial({ color: 0x334155 })
+        );
+        panel.position.set(0, 1.62, 0.6);
+        machine.add(panel);
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.45, 0.07, 16, 32),
+          new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6, roughness: 0.3 })
+        );
+        ring.position.set(0, 0.85, 0.62);
+        machine.add(ring);
+        const glass = new THREE.Mesh(
+          new THREE.CircleGeometry(0.41, 28),
+          new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.15, metalness: 0.5 })
+        );
+        glass.position.set(0, 0.85, 0.61);
+        machine.add(glass);
+        machine.position.set(x, 0, -2.6);
+        group.add(machine);
+      });
+
+      const tableTop = new THREE.Mesh(
+        new THREE.BoxGeometry(3.9, 0.14, 2.25),
+        new THREE.MeshStandardMaterial({ color: 0xd9b38c, roughness: 0.75 })
+      );
+      tableTop.position.set(0, 0.85, 0.2);
+      tableTop.receiveShadow = true;
+      tableTop.castShadow = true;
+      group.add(tableTop);
+
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.3 });
+      [[-1.6, -0.7], [1.6, -0.7], [-1.6, 1.0], [1.6, 1.0]].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.85, 0.14), legMat);
+        leg.position.set(lx, 0.425, lz);
+        group.add(leg);
+      });
+    }
+
+    // 共用長條洗手台背景建構器（第 3、5-1 關使用）
+    function addLongSinkBackdrop(group) {
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(16, 12),
+        new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.45 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      group.add(floor);
+
+      const backWall = new THREE.Mesh(
+        new THREE.BoxGeometry(16, 8, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 })
+      );
+      backWall.position.set(0, 4, -2.5);
+      group.add(backWall);
+
+      const lineMat = new THREE.MeshBasicMaterial({ color: 0xcbd5e1 });
+      for (let y = 1; y <= 6; y += 0.9) {
+        const line = new THREE.Mesh(new THREE.BoxGeometry(15.5, 0.03, 0.02), lineMat);
+        line.position.set(0, y, -2.36);
+        group.add(line);
+      }
+
+      const sinkCounter = new THREE.Mesh(
+        new THREE.BoxGeometry(10.5, 0.28, 1.45),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35 })
+      );
+      sinkCounter.position.set(0, 1.45, -1.65);
+      sinkCounter.receiveShadow = true;
+      sinkCounter.castShadow = true;
+      group.add(sinkCounter);
+
+      const sinkCabinet = new THREE.Mesh(
+        new THREE.BoxGeometry(10.1, 1.32, 1.25),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65 })
+      );
+      sinkCabinet.position.set(0, 0.66, -1.7);
+      group.add(sinkCabinet);
+
+      const basinBar = new THREE.Mesh(
+        new THREE.BoxGeometry(9.2, 0.06, 0.9),
+        new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.4, roughness: 0.3 })
+      );
+      basinBar.position.set(0, 1.58, -1.62);
+      group.add(basinBar);
+
+      const faucetMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.8, roughness: 0.2 });
+      [-3.3, -1.1, 1.1, 3.3].forEach(fx => {
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.42, 12), faucetMat);
+        pipe.position.set(fx, 1.8, -2.1);
+        group.add(pipe);
+        const spout = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.08, 0.38), faucetMat);
+        spout.position.set(fx, 1.98, -1.94);
+        group.add(spout);
+      });
+
+      const mirror = new THREE.Mesh(
+        new THREE.BoxGeometry(9.4, 1.75, 0.06),
+        new THREE.MeshStandardMaterial({ color: 0xbae6fd, metalness: 0.6, roughness: 0.15 })
+      );
+      mirror.position.set(0, 3.35, -2.35);
+      group.add(mirror);
+    }
+
+    // =========================================================================
+    // 5. 第 2 關場景：洗衣房口袋檢查
+    // =========================================================================
+    let l2Interactive = [];
+    let l2GarmentGroup = new THREE.Group();
+    let l2GlowRing = null;
+    let l2TrayItems = new THREE.Group();
+
+    function buildLevel2Scene() {
+      l2Group.clear();
+      addLaundryRoomBackdrop(l2Group);
+
+      const tray = new THREE.Mesh(
+        new THREE.BoxGeometry(0.85, 0.08, 0.68),
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35 })
+      );
+      tray.position.set(1.38, 0.96, 0.25);
+      tray.receiveShadow = true;
+      l2Group.add(tray);
+
+      const trayTagTex = makeTextTexture('物品盤', '#0284c7', '#ffffff', 256, 96, 52);
+      const trayTag = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.75, 0.28),
+        new THREE.MeshBasicMaterial({ map: trayTagTex })
+      );
+      trayTag.position.set(1.38, 0.98, 0.62);
+      trayTag.rotation.x = -0.5;
+      l2Group.add(trayTag);
+
+      l2Group.add(l2GarmentGroup);
+      l2Group.add(l2TrayItems);
+
+      l2GlowRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.26, 0.35, 32),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+      );
+      l2GlowRing.visible = false;
+      l2Group.add(l2GlowRing);
+    }
+
+    const l2Questions = [
+      { clothColor: 0x3b82f6, garment: '藍色襯衫', item: '硬幣', itemColor: 0xfacc15, bulgeIndex: 0 },
+      { clothColor: 0x1e293b, garment: '深色長褲', item: '鑰匙', itemColor: 0xd1d5db, bulgeIndex: 1 },
+      { clothColor: 0x059669, garment: '綠色圍裙', item: '衛生紙', itemColor: 0xffffff, bulgeIndex: 2 },
+      { clothColor: 0xf59e0b, garment: '黃色工作服', item: '發票', itemColor: 0xfef3c7, bulgeIndex: 0 },
+      { clothColor: 0x64748b, garment: '灰色外套', item: '原子筆', itemColor: 0xef4444, bulgeIndex: 1 }
+    ];
+
+    function makePocketItemMesh(itemName, colorHex) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35, metalness: itemName === '硬幣' || itemName === '鑰匙' ? 0.65 : 0.1 });
+      if (itemName === '硬幣') {
+        const c = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.03, 24), mat);
+        c.rotation.x = Math.PI / 2;
+        g.add(c);
+      } else if (itemName === '鑰匙') {
+        const head = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.025, 10, 20), mat);
+        head.position.x = -0.07;
+        g.add(head);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.025), mat);
+        blade.position.x = 0.06;
+        g.add(blade);
+      } else if (itemName === '衛生紙') {
+        const ball = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), mat);
+        g.add(ball);
+      } else if (itemName === '發票') {
+        const paper = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.015), mat);
+        g.add(paper);
+      } else {
+        const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.28, 12), mat);
+        pen.rotation.z = Math.PI / 4;
+        g.add(pen);
+      }
+      return g;
+    }
+
+    function setupL2Question(index) {
+      l2GarmentGroup.clear();
+      l2Interactive = [];
+      l2GlowRing.visible = false;
+      state.wrongCount = 0;
+
+      const q = l2Questions[index];
+      state.currentItemName = q.item;
+
+      state.camTargetX = 0.15;
+      state.camTargetY = 2.65;
+      state.camTargetZ = 1.95;
+      state.lookTarget.set(0.1, 0.92, 0.1);
+
+      const clothPivot = new THREE.Group();
+      clothPivot.position.set(-0.25, 0.94, 0.18);
+      clothPivot.rotation.x = -Math.PI / 2 + 0.16;
+
+      const clothMat = new THREE.MeshStandardMaterial({ color: q.clothColor, roughness: 0.9 });
+      const clothBase = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.55, 0.1), clothMat);
+      clothBase.receiveShadow = true;
+      clothBase.castShadow = true;
+      clothPivot.add(clothBase);
+
+      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.65, 0.09), clothMat);
+      sideL.position.set(-1.05, 0.35, 0);
+      sideL.rotation.z = 0.22;
+      clothPivot.add(sideL);
+      const sideR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.65, 0.09), clothMat);
+      sideR.position.set(1.05, 0.35, 0);
+      sideR.rotation.z = -0.22;
+      clothPivot.add(sideR);
+
+      const pocketPositions = [
+        { x: -0.45, y: 0.25 },
+        { x: 0.45,  y: 0.25 },
+        { x: 0.0,   y: -0.35 }
+      ];
+      const pocketColor = new THREE.Color(q.clothColor).offsetHSL(0, 0, -0.09);
+      const pocketMat = new THREE.MeshStandardMaterial({ color: pocketColor, roughness: 0.78 });
+
+      pocketPositions.forEach((pos, pIdx) => {
+        const isBulge = pIdx === q.bulgeIndex;
+        const pGroup = new THREE.Group();
+        pGroup.position.set(pos.x, pos.y, 0.06);
+
+        const patch = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.03), pocketMat);
+        patch.receiveShadow = true;
+        patch.castShadow = true;
+        pGroup.add(patch);
+
+        const seam = new THREE.Mesh(
+          new THREE.BoxGeometry(0.48, 0.045, 0.04),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0 })
+        );
+        seam.position.set(0, 0.2, 0.01);
+        pGroup.add(seam);
+
+        let bulgeMesh = null;
+        if (isBulge) {
+          bulgeMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(0.21, 20, 16),
+            new THREE.MeshStandardMaterial({ color: pocketColor, roughness: 0.65 })
+          );
+          bulgeMesh.scale.set(1.05, 0.95, 0.85);
+          bulgeMesh.position.set(0, -0.02, 0.11);
+          bulgeMesh.castShadow = true;
+          pGroup.add(bulgeMesh);
+        }
+
+        const hit = new THREE.Mesh(
+          new THREE.BoxGeometry(0.62, 0.58, 0.42),
+          new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hit.position.z = 0.12;
+        hit.userData = { isBulge, pGroup, bulgeMesh, itemName: q.item, itemColor: q.itemColor };
+        pGroup.add(hit);
+
+        clothPivot.add(pGroup);
+        l2Interactive.push(hit);
+      });
+
+      l2GarmentGroup.add(clothPivot);
+
+      document.getElementById('badge-level').textContent = `第 2 關：洗衣房（${q.garment}）`;
+      document.getElementById('badge-progress').textContent = `第 ${index + 1} / ${TOTAL_Q} 題`;
+      document.getElementById('instruction-text').innerHTML = `請點出 <strong>隆起有東西</strong> 的口袋`;
+
+      currentPromptSpeech = `請檢查這件${q.garment}，點出隆起有東西的口袋`;
+      speak(currentPromptSpeech);
+    }
+
+    // =========================================================================
+    // 6. 第 3 關場景：長條洗手台背景 + 俄羅斯方塊接衣（手洗盆 vs 洗衣機）
+    // =========================================================================
+    const L3_POOL = [
+      { name: '內衣', type: 'hand', color: 0xf9a8d4, shape: 'bra' },
+      { name: '內褲', type: 'hand', color: 0xfda4af, shape: 'briefs' },
+      { name: '襪子', type: 'hand', color: 0xfef08a, shape: 'sock' },
+      { name: '手帕', type: 'hand', color: 0xbae6fd, shape: 'hanky' },
+      { name: 'T恤',  type: 'machine', color: 0x60a5fa, shape: 'tshirt' },
+      { name: '褲子', type: 'machine', color: 0x334155, shape: 'pants' },
+      { name: '外套', type: 'machine', color: 0x4b5563, shape: 'jacket' }
+    ];
+
+    let l3Questions = [];
+    let l3Interactive = [];
+    let l3FallingObj = null;
+    let l3GlowRing = null;
+    let l3FallingState = { active: false, y: 4.3, x: 0, targetType: 'hand', itemName: '', settling: false };
+
+    function buildLevel3Scene() {
+      l3Group.clear();
+      addLongSinkBackdrop(l3Group);
+
+      // 左側接衣容器：手洗盆
+      const handBasin = new THREE.Group();
+      handBasin.position.set(-1.6, 0, 0.35);
+
+      const basinOuter = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.95, 0.72, 0.78, 28),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 })
+      );
+      basinOuter.position.y = 0.39;
+      basinOuter.castShadow = true;
+      handBasin.add(basinOuter);
+
+      const basinRim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.95, 0.08, 12, 32),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 })
+      );
+      basinRim.rotation.x = Math.PI / 2;
+      basinRim.position.y = 0.78;
+      handBasin.add(basinRim);
+
+      const water = new THREE.Mesh(
+        new THREE.CircleGeometry(0.86, 28),
+        new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.15, transparent: true, opacity: 0.9 })
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.y = 0.71;
+      handBasin.add(water);
+
+      const handTagTex = makeTextTexture('手洗盆', '#0284c7', '#ffffff', 256, 96, 54);
+      const handTag = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.35, 0.5),
+        new THREE.MeshBasicMaterial({ map: handTagTex })
+      );
+      handTag.position.set(0, 0.38, 0.88);
+      handBasin.add(handTag);
+
+      const handHit = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 1.5, 2.0),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      handHit.position.y = 0.65;
+      handHit.userData = { choice: 'hand' };
+      handBasin.add(handHit);
+      l3Group.add(handBasin);
+
+      // 右側接衣容器：洗衣機
+      const washer = new THREE.Group();
+      washer.position.set(1.6, 0, 0.35);
+
+      const wBody = new THREE.Mesh(
+        new THREE.BoxGeometry(1.55, 1.25, 1.35),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 })
+      );
+      wBody.position.y = 0.625;
+      wBody.castShadow = true;
+      washer.add(wBody);
+
+      const wPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.48, 0.24, 0.18),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b })
+      );
+      wPanel.position.set(0, 1.15, 0.62);
+      washer.add(wPanel);
+
+      const wRim = new THREE.Mesh(
+        new THREE.BoxGeometry(1.22, 0.08, 1.0),
+        new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.35 })
+      );
+      wRim.position.set(0, 1.26, -0.05);
+      washer.add(wRim);
+
+      const wHole = new THREE.Mesh(
+        new THREE.BoxGeometry(1.02, 0.09, 0.8),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b })
+      );
+      wHole.position.set(0, 1.265, -0.05);
+      washer.add(wHole);
+
+      const wTagTex = makeTextTexture('洗衣機', '#059669', '#ffffff', 256, 96, 54);
+      const wTag = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.35, 0.5),
+        new THREE.MeshBasicMaterial({ map: wTagTex })
+      );
+      wTag.position.set(0, 0.55, 0.7);
+      washer.add(wTag);
+
+      const machineHit = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 1.8, 2.0),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      machineHit.position.y = 0.8;
+      machineHit.userData = { choice: 'machine' };
+      washer.add(machineHit);
+      l3Group.add(washer);
+
+      l3Interactive = [handHit, machineHit];
+
+      l3GlowRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.95, 1.22, 32),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+      );
+      l3GlowRing.rotation.x = -Math.PI / 2;
+      l3GlowRing.position.y = 0.04;
+      l3GlowRing.visible = false;
+      l3Group.add(l3GlowRing);
+    }
+
+    function createGarmentByShape(item, withTag = true) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: item.color, roughness: 0.78 });
+
+      if (item.shape === 'tshirt' || item.shape === 'jacket') {
+        const w = item.shape === 'jacket' ? 0.82 : 0.7;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w, 0.78, 0.24), mat);
+        g.add(body);
+        const sL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.3, 0.22), mat);
+        sL.position.set(-(w / 2 + 0.14), 0.2, 0);
+        sL.rotation.z = 0.35;
+        g.add(sL);
+        const sR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.3, 0.22), mat);
+        sR.position.set(w / 2 + 0.14, 0.2, 0);
+        sR.rotation.z = -0.35;
+        g.add(sR);
+        if (item.shape === 'jacket') {
+          const zip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.76, 0.26), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+          g.add(zip);
+        }
+      } else if (item.shape === 'pants') {
+        const waist = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.22), mat);
+        waist.position.y = 0.3;
+        g.add(waist);
+        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.62, 0.22), mat);
+        legL.position.set(-0.2, -0.12, 0);
+        g.add(legL);
+        const legR = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.62, 0.22), mat);
+        legR.position.set(0.2, -0.12, 0);
+        g.add(legR);
+      } else if (item.shape === 'sock') {
+        const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.56, 0.18), mat);
+        shaft.position.set(-0.08, 0.12, 0);
+        g.add(shaft);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.18), mat);
+        foot.position.set(0.08, -0.12, 0);
+        g.add(foot);
+      } else if (item.shape === 'hanky') {
+        const sq = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.58, 0.1), mat);
+        sq.rotation.z = Math.PI / 4;
+        g.add(sq);
+      } else if (item.shape === 'bra') {
+        const cupL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 12), mat);
+        cupL.scale.set(1, 0.85, 0.65);
+        cupL.position.set(-0.24, -0.05, 0);
+        g.add(cupL);
+        const cupR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 12), mat);
+        cupR.scale.set(1, 0.85, 0.65);
+        cupR.position.set(0.24, -0.05, 0);
+        g.add(cupR);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.1, 0.1), mat);
+        band.position.y = -0.18;
+        g.add(band);
+      } else if (item.shape === 'towel') {
+        const tw = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.56, 0.16), mat);
+        g.add(tw);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.08, 0.18), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+        stripe.position.y = -0.14;
+        g.add(stripe);
+      } else {
+        const top = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.26, 0.14), mat);
+        top.position.y = 0.12;
+        g.add(top);
+        const bot = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.36, 4), mat);
+        bot.rotation.z = Math.PI;
+        bot.rotation.y = Math.PI / 4;
+        bot.position.y = -0.14;
+        g.add(bot);
+      }
+
+      if (withTag) {
+        const tagTex = makeTextTexture(item.name, '#0f172a', '#ffffff', 256, 96, 54);
+        const tag = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.18, 0.44),
+          new THREE.MeshBasicMaterial({ map: tagTex })
+        );
+        tag.position.set(0, 0.72, 0.18);
+        g.add(tag);
+      }
+
+      return g;
+    }
+
+    function generateL3Questions() {
+      const hand = L3_POOL.filter(i => i.type === 'hand').sort(() => Math.random() - 0.5);
+      const machine = L3_POOL.filter(i => i.type === 'machine').sort(() => Math.random() - 0.5);
+      const chosen = [hand[0], hand[1], hand[2], machine[0], machine[1]];
+      chosen.sort(() => Math.random() - 0.5);
+      l3Questions = chosen;
+    }
+
+    function setupL3Question(index) {
+      if (l3FallingObj) {
+        l3Group.remove(l3FallingObj);
+        l3FallingObj = null;
+      }
+      l3GlowRing.visible = false;
+      state.wrongCount = 0;
+
+      const q = l3Questions[index];
+      state.camTargetX = 0;
+      state.camTargetY = 2.6;
+      state.camTargetZ = 5.45;
+      state.lookTarget.set(0, 1.95, 0.1);
+
+      l3FallingObj = createGarmentByShape(q, true);
+      l3FallingObj.position.set(0, 4.4, 0.35);
+      l3Group.add(l3FallingObj);
+
+      l3FallingState = {
+        active: true,
+        y: 4.4,
+        x: 0,
+        targetType: q.type,
+        itemName: q.name,
+        settling: false
+      };
+
+      document.getElementById('badge-level').textContent = `第 3 關：手洗／機洗分類`;
+      document.getElementById('badge-progress').textContent = `第 ${index + 1} / ${TOTAL_Q} 題`;
+      document.getElementById('instruction-text').innerHTML =
+        `「<strong>${q.name}</strong>」要放進 <strong>手洗盆</strong> 還是 <strong>洗衣機</strong>？`;
+
+      currentPromptSpeech = `${q.name}，要放進手洗盆還是洗衣機呢？`;
+      speak(currentPromptSpeech);
+    }
+
+    function handleL3Choice(choice) {
+      if (state.mode !== 'level3' || !l3FallingObj || l3FallingState.settling) return;
+      const now = performance.now();
+      if (state.isLocked || now - state.lastClickAt < 350) return;
+      state.lastClickAt = now;
+
+      ensureAudio();
+      const targetX = choice === 'hand' ? -1.6 : 1.6;
+      const dropInsideY = choice === 'hand' ? 0.55 : 0.85;
+
+      if (choice === l3FallingState.targetType) {
+        state.isLocked = true;
+        l3FallingState.settling = true;
+        state.l3Score += 2;
+        updateScoreHUD();
+        playTone('good');
+        l3GlowRing.visible = false;
+
+        const binName = choice === 'hand' ? '手洗盆' : '洗衣機';
+        showToast(`答對了！「${l3FallingState.itemName}」放進${binName}（+2 分）`, 'good', 1500);
+        speak(`答對了！${l3FallingState.itemName}放進${binName}，加兩分！`);
+
+        const obj = l3FallingObj;
+        const startX = obj.position.x;
+        const startY = obj.position.y;
+        const startTime = performance.now();
+        const duration = 520;
+
+        activeAnims.push(nowTime => {
+          const t = Math.min(1, (nowTime - startTime) / duration);
+          const moveT = Math.min(1, t / 0.35);
+          obj.position.x = startX + (targetX - startX) * moveT;
+          const fallT = t * t;
+          obj.position.y = startY + (dropInsideY - startY) * fallT;
+          const s = 1 - Math.max(0, (t - 0.55) / 0.45) * 0.45;
+          obj.scale.set(s, s, s);
+
+          if (t >= 1) {
+            l3Group.remove(obj);
+            l3FallingObj = null;
+            setTimeout(() => {
+              state.qIndex++;
+              state.isLocked = false;
+              if (state.qIndex < TOTAL_Q) {
+                setupL3Question(state.qIndex);
+              } else if (state.playAll) {
+                showTransition('level4');
+              } else {
+                showEndScreen();
+              }
+            }, 450);
+            return true;
+          }
+          return false;
+        });
+      } else {
+        state.wrongCount++;
+        playTone('hint');
+        const rightBin = l3FallingState.targetType === 'hand' ? '手洗盆' : '洗衣機';
+        const reason = l3FallingState.targetType === 'hand'
+          ? '貼身或小件衣物要用手洗盆喔！'
+          : '一般外衣或厚重衣物可以放洗衣機喔！';
+        showToast(`${reason} 再試一次！`, 'hint', 2100);
+        speak(`${l3FallingState.itemName}要放進${rightBin}，${reason}`);
+        animateShake(l3FallingObj);
+
+        if (state.wrongCount >= 2) {
+          l3GlowRing.position.set(l3FallingState.targetType === 'hand' ? -1.6 : 1.6, 0.04, 0.35);
+          l3GlowRing.visible = true;
+        }
+      }
+    }
+
+    // =========================================================================
+    // 7. 第 4 關場景：洗衣房衣物去漬（衣物去漬筆，10 件衣服 x 2 個髒污 = 20 分）
+    // =========================================================================
+    let l4GarmentGroup = new THREE.Group();
+    let l4PenGroup = new THREE.Group();
+    let l4BubblesGroup = new THREE.Group();
+    let l4GlowRing = null;
+    let l4StainHits = [];
+    let l4ClothHits = [];
+    let l4PenHomePos = new THREE.Vector3(1.42, 1.04, 0.25);
+
+    const L4_GARMENTS = [
+      { kind: 'top',   name: '白色T恤',     color: 0xf8fafc, stains: [{ name: '咖啡漬', color: 0x5c3415 }, { name: '醬油漬', color: 0x3b1f0e }] },
+      { kind: 'pants', name: '淺灰長褲',   color: 0xd1d5db, stains: [{ name: '泥巴漬', color: 0x6b4c2f }, { name: '果汁漬', color: 0xea580c }] },
+      { kind: 'top',   name: '米色襯衫',   color: 0xf3e8d2, stains: [{ name: '番茄醬漬', color: 0xb91c1c }, { name: '筆墨漬', color: 0x1e3a8a }] },
+      { kind: 'pants', name: '卡其褲',     color: 0xe6cfa8, stains: [{ name: '油漬', color: 0x713f12 }, { name: '咖啡漬', color: 0x5c3415 }] },
+      { kind: 'top',   name: '淺藍上衣',   color: 0xdbeafe, stains: [{ name: '巧克力漬', color: 0x451a03 }, { name: '茶漬', color: 0x854d0e }] },
+      { kind: 'pants', name: '淺藍牛仔褲', color: 0x93c5fd, stains: [{ name: '泥土漬', color: 0x573b26 }, { name: '醬汁漬', color: 0x9a3412 }] },
+      { kind: 'top',   name: '淡粉上衣',   color: 0xfce7f3, stains: [{ name: '果汁漬', color: 0x7e22ce }, { name: '湯汁漬', color: 0xa16207 }] },
+      { kind: 'pants', name: '米白長褲',   color: 0xf5f0e1, stains: [{ name: '草漬', color: 0x3f6212 }, { name: '咖啡漬', color: 0x5c3415 }] },
+      { kind: 'top',   name: '淡黃上衣',   color: 0xfef9c3, stains: [{ name: '番茄醬漬', color: 0xdc2626 }, { name: '墨水漬', color: 0x1e293b }] },
+      { kind: 'pants', name: '淺綠長褲',   color: 0xbbf7d0, stains: [{ name: '泥巴漬', color: 0x6b4c2f }, { name: '醬油漬', color: 0x3b1f0e }] }
+    ];
+
+    function buildStainPen() {
+      const pen = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.068, 0.068, 0.72, 20),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 })
+      );
+      body.castShadow = true;
+      pen.add(body);
+      const band = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.072, 0.072, 0.22, 20),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 })
+      );
+      band.position.y = 0.08;
+      pen.add(band);
+      const tip = new THREE.Mesh(
+        new THREE.ConeGeometry(0.062, 0.16, 18),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 })
+      );
+      tip.position.y = -0.44;
+      tip.rotation.x = Math.PI;
+      pen.add(tip);
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.07, 0.07, 0.12, 18),
+        new THREE.MeshStandardMaterial({ color: 0x0369a1 })
+      );
+      cap.position.y = 0.41;
+      pen.add(cap);
+      return pen;
+    }
+
+    function buildLevel4Scene() {
+      l4Group.clear();
+      addLaundryRoomBackdrop(l4Group);
+
+      const pad = new THREE.Mesh(
+        new THREE.BoxGeometry(0.82, 0.05, 0.85),
+        new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.4 })
+      );
+      pad.position.set(1.42, 0.94, 0.25);
+      l4Group.add(pad);
+
+      const penTagTex = makeTextTexture('去漬筆', '#0284c7', '#ffffff', 256, 96, 54);
+      const penTag = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.75, 0.28),
+        new THREE.MeshBasicMaterial({ map: penTagTex })
+      );
+      penTag.position.set(1.42, 0.97, 0.76);
+      penTag.rotation.x = -0.5;
+      l4Group.add(penTag);
+
+      l4PenGroup = buildStainPen();
+      l4PenGroup.position.copy(l4PenHomePos);
+      l4PenGroup.rotation.set(0.15, 0, Math.PI / 2 - 0.3);
+      l4Group.add(l4PenGroup);
+
+      l4Group.add(l4GarmentGroup);
+      l4Group.add(l4BubblesGroup);
+
+      l4GlowRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.22, 0.3, 32),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+      );
+      l4GlowRing.visible = false;
+      l4Group.add(l4GlowRing);
+    }
+
+    function updateL4Instruction() {
+      const q = L4_GARMENTS[state.qIndex];
+      document.getElementById('badge-level').textContent = `第 4 關：衣物去漬（${q.name}）`;
+      document.getElementById('badge-progress').textContent = `第 ${state.qIndex + 1} / ${TOTAL_L4} 件`;
+      document.getElementById('instruction-text').innerHTML =
+        `點擊髒污，用 <strong>去漬筆</strong> 清除（剩餘 <strong>${state.l4StainsLeft}</strong> 個）`;
+    }
+
+    function setupL4Question(index) {
+      l4GarmentGroup.clear();
+      l4BubblesGroup.clear();
+      l4StainHits = [];
+      l4ClothHits = [];
+      l4GlowRing.visible = false;
+      state.wrongCount = 0;
+      state.l4StainsLeft = 2;
+
+      l4PenGroup.position.copy(l4PenHomePos);
+      l4PenGroup.rotation.set(0.15, 0, Math.PI / 2 - 0.3);
+
+      const q = L4_GARMENTS[index];
+      state.camTargetX = 0.1;
+      state.camTargetY = 2.68;
+      state.camTargetZ = 1.98;
+      state.lookTarget.set(0.05, 0.92, 0.12);
+
+      const clothPivot = new THREE.Group();
+      clothPivot.position.set(-0.28, 0.94, 0.18);
+      clothPivot.rotation.x = -Math.PI / 2 + 0.16;
+
+      const clothMat = new THREE.MeshStandardMaterial({ color: q.color, roughness: 0.9 });
+      let stainSpots = [];
+
+      if (q.kind === 'top') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.55, 0.1), clothMat);
+        body.receiveShadow = true; body.castShadow = true;
+        clothPivot.add(body); l4ClothHits.push(body);
+
+        const sL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.62, 0.09), clothMat);
+        sL.position.set(-0.98, 0.34, 0); sL.rotation.z = 0.24;
+        clothPivot.add(sL); l4ClothHits.push(sL);
+
+        const sR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.62, 0.09), clothMat);
+        sR.position.set(0.98, 0.34, 0); sR.rotation.z = -0.24;
+        clothPivot.add(sR); l4ClothHits.push(sR);
+
+        const collar = new THREE.Mesh(
+          new THREE.TorusGeometry(0.24, 0.04, 10, 24),
+          new THREE.MeshStandardMaterial({ color: new THREE.Color(q.color).offsetHSL(0, 0, -0.1) })
+        );
+        collar.position.set(0, 0.72, 0.05);
+        clothPivot.add(collar);
+
+        stainSpots = [
+          { x: -0.38, y: 0.24 },
+          { x: 0.38,  y: 0.22 },
+          { x: -0.3,  y: -0.36 },
+          { x: 0.34,  y: -0.32 }
+        ];
+      } else {
+        const waist = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.56, 0.1), clothMat);
+        waist.position.set(0, 0.52, 0);
+        waist.receiveShadow = true; waist.castShadow = true;
+        clothPivot.add(waist); l4ClothHits.push(waist);
+
+        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.58, 1.15, 0.1), clothMat);
+        legL.position.set(-0.36, -0.28, 0);
+        legL.receiveShadow = true; legL.castShadow = true;
+        clothPivot.add(legL); l4ClothHits.push(legL);
+
+        const legR = new THREE.Mesh(new THREE.BoxGeometry(0.58, 1.15, 0.1), clothMat);
+        legR.position.set(0.36, -0.28, 0);
+        legR.receiveShadow = true; legR.castShadow = true;
+        clothPivot.add(legR); l4ClothHits.push(legR);
+
+        stainSpots = [
+          { x: -0.36, y: 0.48 },
+          { x: 0.36,  y: 0.45 },
+          { x: -0.36, y: -0.34 },
+          { x: 0.36,  y: -0.28 }
+        ];
+      }
+
+      stainSpots.sort(() => Math.random() - 0.5);
+      const chosenSpots = stainSpots.slice(0, 2);
+
+      chosenSpots.forEach((pos, sIdx) => {
+        const stInfo = q.stains[sIdx];
+        const stainGroup = new THREE.Group();
+        stainGroup.position.set(pos.x, pos.y, 0.058);
+
+        const sMat = new THREE.MeshStandardMaterial({ color: stInfo.color, roughness: 0.85, transparent: true, opacity: 0.92 });
+        const mainBlob = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.02, 20), sMat);
+        mainBlob.rotation.x = Math.PI / 2;
+        stainGroup.add(mainBlob);
+
+        const sub1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.02, 16), sMat);
+        sub1.rotation.x = Math.PI / 2;
+        sub1.position.set(0.12, 0.08, 0);
+        stainGroup.add(sub1);
+
+        const sub2 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.02, 14), sMat);
+        sub2.rotation.x = Math.PI / 2;
+        sub2.position.set(-0.11, -0.09, 0);
+        stainGroup.add(sub2);
+
+        const hit = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.55, 0.32),
+          new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hit.position.z = 0.06;
+        hit.userData = { stainGroup, stainName: stInfo.name, cleaned: false, sMat };
+        stainGroup.add(hit);
+
+        clothPivot.add(stainGroup);
+        l4StainHits.push(hit);
+      });
+
+      l4GarmentGroup.add(clothPivot);
+      updateL4Instruction();
+
+      currentPromptSpeech = `請檢查這件${q.name}，用去漬筆點掉兩個髒污`;
+      speak(currentPromptSpeech);
+    }
+
+    function animatePenScrub(stainHit) {
+      const data = stainHit.userData;
+      const targetWorld = new THREE.Vector3();
+      data.stainGroup.getWorldPosition(targetWorld);
+
+      const startPos = l4PenGroup.position.clone();
+      const startTime = performance.now();
+      const duration = 680;
+      l4PenGroup.rotation.set(0.35, 0, -0.25);
+
+      activeAnims.push(now => {
+        const t = Math.min(1, (now - startTime) / duration);
+        if (t < 0.25) {
+          const mt = t / 0.25;
+          l4PenGroup.position.lerpVectors(startPos, new THREE.Vector3(targetWorld.x, targetWorld.y + 0.42, targetWorld.z + 0.08), mt);
+        } else if (t < 0.85) {
+          const st = (t - 0.25) / 0.6;
+          l4PenGroup.position.set(
+            targetWorld.x + Math.sin(st * Math.PI * 6) * 0.1,
+            targetWorld.y + 0.42,
+            targetWorld.z + 0.08 + Math.cos(st * Math.PI * 6) * 0.06
+          );
+          const scaleLeft = Math.max(0.01, 1 - st);
+          data.stainGroup.scale.set(scaleLeft, scaleLeft, 1);
+          data.sMat.opacity = Math.max(0, 0.92 * (1 - st));
+        } else {
+          data.stainGroup.visible = false;
+        }
+
+        if (t >= 1) {
+          spawnBubblesIn(l4BubblesGroup, targetWorld, 8, 0.22);
+          playTone('good');
+          l4PenGroup.position.copy(l4PenHomePos);
+          l4PenGroup.rotation.set(0.15, 0, Math.PI / 2 - 0.3);
+
+          state.l4StainsLeft--;
+          state.l4Score += 1;
+          updateScoreHUD();
+          updateL4Instruction();
+
+          if (state.l4StainsLeft <= 0) {
+            showToast(`太棒了！這件衣服清乾淨囉！（共 +2 分）`, 'good', 1500);
+            speak(`太棒了！髒污都清乾淨了，換下一件！`);
+            setTimeout(() => {
+              state.qIndex++;
+              state.isLocked = false;
+              if (state.qIndex < TOTAL_L4) {
+                setupL4Question(state.qIndex);
+              } else if (state.playAll) {
+                showTransition('level5_1');
+              } else {
+                showEndScreen();
+              }
+            }, 650);
+          } else {
+            showToast(`清掉「${data.stainName}」囉！（+1 分），再找 1 個！`, 'good', 1500);
+            speak(`清掉${data.stainName}了，加一分！還有一個髒污喔！`);
+            state.isLocked = false;
+          }
+          return true;
+        }
+        return false;
+      });
+    }
+
+    // =========================================================================
+    // 8. 第 5-1 關場景：手洗衣物（手洗盆搓 5 下 +2 分 → 投入脫水機 +1 分，共 5 件）
+    // =========================================================================
+    const L5_ITEMS = [
+      { name: '內衣', shape: 'bra',    color: 0xf9a8d4 },
+      { name: '內褲', shape: 'briefs', color: 0xfda4af },
+      { name: '襪子', shape: 'sock',   color: 0xfef08a },
+      { name: '手帕', shape: 'hanky',  color: 0xbae6fd },
+      { name: '毛巾', shape: 'towel',  color: 0x99f6e4 }
+    ];
+
+    let l5GarmentObj = null;
+    let l5GarmentHit = null;
+    let l5SpinHit = null;
+    let l5SpinnerGroup = null;
+    let l5SpinLid = null;
+    let l5BubblesGroup = new THREE.Group();
+    let l5GlowRing = null;
+    const L5_BASIN_POS = new THREE.Vector3(-1.45, 0, 0.35);
+    const L5_SPIN_POS = new THREE.Vector3(1.55, 0, 0.35);
+
+    function buildLevel5Scene() {
+      l5Group.clear();
+      addLongSinkBackdrop(l5Group);
+
+      // 左側：手洗盆
+      const basin = new THREE.Group();
+      basin.position.copy(L5_BASIN_POS);
+
+      const basinOuter = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.08, 0.82, 0.82, 32),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 })
+      );
+      basinOuter.position.y = 0.41;
+      basinOuter.castShadow = true;
+      basin.add(basinOuter);
+
+      const basinRim = new THREE.Mesh(
+        new THREE.TorusGeometry(1.08, 0.085, 12, 32),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 })
+      );
+      basinRim.rotation.x = Math.PI / 2;
+      basinRim.position.y = 0.82;
+      basin.add(basinRim);
+
+      const water = new THREE.Mesh(
+        new THREE.CircleGeometry(0.99, 32),
+        new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.15, transparent: true, opacity: 0.92 })
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.y = 0.74;
+      basin.add(water);
+
+      const basinTagTex = makeTextTexture('手洗盆', '#0284c7', '#ffffff', 256, 96, 54);
+      const basinTag = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.4, 0.5),
+        new THREE.MeshBasicMaterial({ map: basinTagTex })
+      );
+      basinTag.position.set(0, 0.38, 1.0);
+      basin.add(basinTag);
+
+      // 手洗盆加大點擊區（當作搓洗觸控區）
+      l5GarmentHit = new THREE.Mesh(
+        new THREE.BoxGeometry(2.3, 1.5, 2.2),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      l5GarmentHit.position.y = 0.85;
+      basin.add(l5GarmentHit);
+
+      l5Group.add(basin);
+
+      // 右側：脫水機
+      l5SpinnerGroup = new THREE.Group();
+      l5SpinnerGroup.position.copy(L5_SPIN_POS);
+
+      const sBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.88, 0.88, 1.48, 28),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28 })
+      );
+      sBody.position.y = 0.74;
+      sBody.castShadow = true;
+      l5SpinnerGroup.add(sBody);
+
+      const sBand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.9, 0.9, 0.2, 28),
+        new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.35 })
+      );
+      sBand.position.y = 1.32;
+      l5SpinnerGroup.add(sBand);
+
+      const sHole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.68, 0.68, 0.12, 24),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b })
+      );
+      sHole.position.y = 1.46;
+      l5SpinnerGroup.add(sHole);
+
+      // 可旋轉/蓋上的上蓋
+      l5SpinLid = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.72, 0.72, 0.08, 24),
+        new THREE.MeshStandardMaterial({ color: 0xa78bfa, roughness: 0.3, transparent: true, opacity: 0.88 })
+      );
+      l5SpinLid.position.set(0, 1.55, -0.78);
+      l5SpinLid.rotation.x = -Math.PI / 2.6;
+      l5SpinnerGroup.add(l5SpinLid);
+
+      const spinTagTex = makeTextTexture('脫水機', '#7c3aed', '#ffffff', 256, 96, 54);
+      const spinTag = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.4, 0.5),
+        new THREE.MeshBasicMaterial({ map: spinTagTex })
+      );
+      spinTag.position.set(0, 0.68, 0.92);
+      l5SpinnerGroup.add(spinTag);
+
+      l5SpinHit = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 2.0, 2.1),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      l5SpinHit.position.y = 0.9;
+      l5SpinnerGroup.add(l5SpinHit);
+
+      l5Group.add(l5SpinnerGroup);
+
+      // 提示發光圈
+      l5GlowRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.02, 1.3, 32),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+      );
+      l5GlowRing.rotation.x = -Math.PI / 2;
+      l5GlowRing.position.set(L5_SPIN_POS.x, 0.04, L5_SPIN_POS.z);
+      l5GlowRing.visible = false;
+      l5Group.add(l5GlowRing);
+
+      l5Group.add(l5BubblesGroup);
+    }
+
+    function updateL5UI() {
+      const q = L5_ITEMS[state.qIndex];
+      const scrubBtn = document.getElementById('btn-l5-scrub');
+      const spinBtn = document.getElementById('btn-l5-spin');
+      document.getElementById('badge-level').textContent = `第 5-1 關：手洗衣物（${q.name}）`;
+      document.getElementById('badge-progress').textContent = `第 ${state.qIndex + 1} / ${TOTAL_L5} 件`;
+      scrubBtn.textContent = `🫧 搓洗衣服 (${state.l5ScrubCount} / 5)`;
+
+      if (state.l5Phase === 'scrub') {
+        scrubBtn.disabled = false;
+        spinBtn.disabled = true;
+        document.getElementById('instruction-text').innerHTML =
+          `請點「<strong>${q.name}</strong>」搓洗 5 下（已完成 <strong>${state.l5ScrubCount} / 5</strong> 下）`;
+      } else {
+        scrubBtn.disabled = true;
+        spinBtn.disabled = false;
+        document.getElementById('instruction-text').innerHTML =
+          `洗乾淨囉！請把「<strong>${q.name}</strong>」投入 <strong>脫水機</strong>`;
+      }
+    }
+
+    function setupL5Question(index) {
+      if (l5GarmentObj) {
+        l5Group.remove(l5GarmentObj);
+        l5GarmentObj = null;
+      }
+      l5BubblesGroup.clear();
+      l5GlowRing.visible = false;
+      state.l5ScrubCount = 0;
+      state.l5Phase = 'scrub';
+      state.wrongCount = 0;
+
+      // 打開脫水機上蓋
+      l5SpinLid.position.set(0, 1.55, -0.78);
+      l5SpinLid.rotation.x = -Math.PI / 2.6;
+
+      const q = L5_ITEMS[index];
+      state.camTargetX = 0;
+      state.camTargetY = 2.65;
+      state.camTargetZ = 4.65;
+      state.lookTarget.set(0, 0.95, 0.25);
+
+      l5GarmentObj = createGarmentByShape(q, true);
+      l5GarmentObj.position.set(L5_BASIN_POS.x, 0.92, L5_BASIN_POS.z);
+      l5GarmentObj.rotation.x = -Math.PI / 2 + 0.35;
+      l5Group.add(l5GarmentObj);
+
+      updateL5UI();
+      currentPromptSpeech = `${q.name}已經放在手洗盆裡了，請搓洗五下！`;
+      speak(currentPromptSpeech);
+    }
+
+    function handleL5Scrub() {
+      if (state.mode !== 'level5_1' || state.l5Phase !== 'scrub' || !l5GarmentObj) return;
+      const now = performance.now();
+      if (state.isLocked || now - state.lastClickAt < 350) return;
+      state.lastClickAt = now;
+
+      ensureAudio();
+      state.isLocked = true;
+      state.l5ScrubCount++;
+      playTone('scrub');
+
+      const q = L5_ITEMS[state.qIndex];
+      const basePos = new THREE.Vector3(L5_BASIN_POS.x, 0.92, L5_BASIN_POS.z);
+      spawnBubblesIn(l5BubblesGroup, basePos, 9, 0.55);
+
+      // 搓洗左右晃動動畫
+      const startTime = performance.now();
+      const duration = 340;
+      activeAnims.push(nowTime => {
+        const t = Math.min(1, (nowTime - startTime) / duration);
+        l5GarmentObj.position.x = basePos.x + Math.sin(t * Math.PI * 4) * 0.16;
+        l5GarmentObj.position.y = basePos.y - Math.sin(t * Math.PI) * 0.08;
+        if (t >= 1) {
+          l5GarmentObj.position.copy(basePos);
+          if (state.l5ScrubCount >= 5) {
+            state.l5Score += 2;
+            state.l5Phase = 'spin';
+            updateScoreHUD();
+            updateL5UI();
+            playTone('good');
+            l5GlowRing.position.set(L5_SPIN_POS.x, 0.04, L5_SPIN_POS.z);
+            l5GlowRing.visible = true;
+            showToast(`搓滿 5 下囉！（+2 分），請投入脫水機！`, 'good', 1800);
+            speak(`${q.name}搓滿五下囉，加兩分！現在請把${q.name}投入脫水機！`);
+          } else {
+            updateL5UI();
+            showToast(`搓洗 ${state.l5ScrubCount} / 5 下！`, 'good', 900);
+            speak(`${state.l5ScrubCount}`);
+          }
+          state.isLocked = false;
+          return true;
+        }
+        return false;
+      });
+    }
+
+    function handleL5Spin() {
+      if (state.mode !== 'level5_1' || !l5GarmentObj) return;
+      const now = performance.now();
+      if (state.isLocked || now - state.lastClickAt < 350) return;
+      state.lastClickAt = now;
+
+      ensureAudio();
+      if (state.l5Phase !== 'spin') {
+        playTone('hint');
+        showToast(`還要再搓洗 ${5 - state.l5ScrubCount} 下喔！`, 'hint', 1500);
+        speak(`還要再搓洗${5 - state.l5ScrubCount}下才能投入脫水機喔！`);
+        return;
+      }
+
+      state.isLocked = true;
+      l5GlowRing.visible = false;
+      const q = L5_ITEMS[state.qIndex];
+      const obj = l5GarmentObj;
+      const startPos = obj.position.clone();
+      const targetPos = new THREE.Vector3(L5_SPIN_POS.x, 1.32, L5_SPIN_POS.z);
+
+      animateFlight(obj, startPos, targetPos, 560, () => {
+        l5Group.remove(obj);
+        l5GarmentObj = null;
+
+        // 蓋上脫水機蓋子並震動脫水
+        l5SpinLid.position.set(0, 1.52, 0);
+        l5SpinLid.rotation.x = 0;
+        playTone('spin');
+
+        const spinStart = performance.now();
+        const spinDur = 750;
+        activeAnims.push(nowTime => {
+          const t = Math.min(1, (nowTime - spinStart) / spinDur);
+          l5SpinnerGroup.position.x = L5_SPIN_POS.x + Math.sin(t * Math.PI * 16) * 0.045 * (1 - t);
+          if (t >= 1) {
+            l5SpinnerGroup.position.x = L5_SPIN_POS.x;
+            state.l5Score += 1;
+            updateScoreHUD();
+            showToast(`「${q.name}」脫水完成！（+1 分）`, 'good', 1500);
+            speak(`${q.name}投入脫水機完成，加一分！`);
+
+            setTimeout(() => {
+              state.qIndex++;
+              state.isLocked = false;
+              if (state.qIndex < TOTAL_L5) {
+                setupL5Question(state.qIndex);
+              } else if (state.playAll) {
+                showTransition('level6');
+              } else {
+                showEndScreen();
+              }
+            }, 600);
+            return true;
+          }
+          return false;
+        });
+      }, 1.05);
+    }
+
+
+    // =========================================================================
+    // 8-2. 第 5-2 關場景：機洗衣物（放入洗衣機，每件 +3 分，共 5 件）
+    // =========================================================================
+    const L52_ITEMS = [
+      { name: 'T恤',   shape: 'tshirt', color: 0x60a5fa },
+      { name: '褲子',  shape: 'pants',  color: 0x334155 },
+      { name: '外套',  shape: 'jacket', color: 0x4b5563 },
+      { name: '襯衫',  shape: 'tshirt', color: 0xbae6fd },
+      { name: '毛衣',  shape: 'jacket', color: 0xf59e0b }
+    ];
+
+    let l52GarmentObj = null;
+    let l52GarmentHit = null;
+    let l52WasherHit = null;
+    let l52WasherGroup = null;
+    let l52WasherLid = null;
+    let l52GlowRing = null;
+    let l52BasketItems = new THREE.Group();
+    const L52_BASKET_POS = new THREE.Vector3(-1.45, 0, 0.4);
+    const L52_WASHER_POS = new THREE.Vector3(1.5, 0, 0.25);
+
+    function buildLevel52Scene() {
+      l52Group.clear();
+      addLaundryRoomBackdrop(l52Group);
+
+      // 左側：待洗衣服籃
+      const basket = new THREE.Group();
+      basket.position.copy(L52_BASKET_POS);
+
+      const bMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.45 });
+      const bBody = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.68, 1.15), bMat);
+      bBody.position.y = 0.34;
+      bBody.castShadow = true;
+      basket.add(bBody);
+
+      const bInner = new THREE.Mesh(
+        new THREE.BoxGeometry(1.38, 0.6, 0.98),
+        new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.6 })
+      );
+      bInner.position.y = 0.42;
+      basket.add(bInner);
+
+      const bTagTex = makeTextTexture('待洗衣物', '#1d4ed8', '#ffffff', 256, 96, 48);
+      const bTag = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.35, 0.48),
+        new THREE.MeshBasicMaterial({ map: bTagTex })
+      );
+      bTag.position.set(0, 0.34, 0.6);
+      basket.add(bTag);
+
+      l52GarmentHit = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 1.8, 1.8),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      l52GarmentHit.position.y = 0.9;
+      basket.add(l52GarmentHit);
+
+      l52Group.add(basket);
+      l52Group.add(l52BasketItems);
+
+      // 右側：大台洗衣機
+      l52WasherGroup = new THREE.Group();
+      l52WasherGroup.position.copy(L52_WASHER_POS);
+
+      const wBody = new THREE.Mesh(
+        new THREE.BoxGeometry(1.72, 1.52, 1.48),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28 })
+      );
+      wBody.position.y = 0.76;
+      wBody.castShadow = true;
+      l52WasherGroup.add(wBody);
+
+      const wPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.66, 0.28, 0.2),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b })
+      );
+      wPanel.position.set(0, 1.38, 0.66);
+      l52WasherGroup.add(wPanel);
+
+      const wRim = new THREE.Mesh(
+        new THREE.BoxGeometry(1.34, 0.08, 1.08),
+        new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.35 })
+      );
+      wRim.position.set(0, 1.53, -0.06);
+      l52WasherGroup.add(wRim);
+
+      const wHole = new THREE.Mesh(
+        new THREE.BoxGeometry(1.12, 0.09, 0.88),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a })
+      );
+      wHole.position.set(0, 1.54, -0.06);
+      l52WasherGroup.add(wHole);
+
+      // 可掀開/蓋上的洗衣機蓋
+      l52WasherLid = new THREE.Mesh(
+        new THREE.BoxGeometry(1.22, 0.07, 0.96),
+        new THREE.MeshStandardMaterial({ color: 0x34d399, roughness: 0.3, transparent: true, opacity: 0.88 })
+      );
+      l52WasherLid.position.set(0, 1.9, -0.58);
+      l52WasherLid.rotation.x = -Math.PI / 2.6;
+      l52WasherGroup.add(l52WasherLid);
+
+      const wTagTex = makeTextTexture('洗衣機', '#059669', '#ffffff', 256, 96, 54);
+      const wTag = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.42, 0.5),
+        new THREE.MeshBasicMaterial({ map: wTagTex })
+      );
+      wTag.position.set(0, 0.65, 0.76);
+      l52WasherGroup.add(wTag);
+
+      l52WasherHit = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2, 2.2, 2.1),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      l52WasherHit.position.y = 0.95;
+      l52WasherGroup.add(l52WasherHit);
+
+      l52Group.add(l52WasherGroup);
+
+      // 提示發光圈（標示洗衣機）
+      l52GlowRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.08, 1.35, 32),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+      );
+      l52GlowRing.rotation.x = -Math.PI / 2;
+      l52GlowRing.position.set(L52_WASHER_POS.x, 0.04, L52_WASHER_POS.z);
+      l52GlowRing.visible = true;
+      l52Group.add(l52GlowRing);
+    }
+
+    function updateL52UI() {
+      const q = L52_ITEMS[state.qIndex];
+      document.getElementById('badge-level').textContent = `第 5-2 關：機洗衣物（${q.name}）`;
+      document.getElementById('badge-progress').textContent = `第 ${state.qIndex + 1} / ${TOTAL_L5} 件`;
+      document.getElementById('btn-l52-put').textContent = `➡ 把「${q.name}」放入洗衣機 (${state.qIndex} / 5)`;
+      document.getElementById('instruction-text').innerHTML =
+        `請把「<strong>${q.name}</strong>」放進右邊的 <strong>洗衣機</strong>（每件 +3 分）`;
+    }
+
+    function setupL52Question(index) {
+      if (l52GarmentObj) {
+        l52Group.remove(l52GarmentObj);
+        l52GarmentObj = null;
+      }
+      l52GlowRing.visible = true;
+      l52WasherLid.position.set(0, 1.9, -0.58);
+      l52WasherLid.rotation.x = -Math.PI / 2.6;
+
+      const q = L52_ITEMS[index];
+      state.camTargetX = 0;
+      state.camTargetY = 2.65;
+      state.camTargetZ = 4.75;
+      state.lookTarget.set(0, 1.0, 0.2);
+
+      l52GarmentObj = createGarmentByShape(q, true);
+      l52GarmentObj.position.set(L52_BASKET_POS.x, 1.08, L52_BASKET_POS.z);
+      l52Group.add(l52GarmentObj);
+
+      updateL52UI();
+      currentPromptSpeech = `請把${q.name}放進洗衣機！`;
+      speak(currentPromptSpeech);
+    }
+
+    function handleL52PutInWasher() {
+      if (state.mode !== 'level5_2' || !l52GarmentObj) return;
+      const now = performance.now();
+      if (state.isLocked || now - state.lastClickAt < 350) return;
+      state.lastClickAt = now;
+
+      ensureAudio();
+      state.isLocked = true;
+      l52GlowRing.visible = false;
+
+      const q = L52_ITEMS[state.qIndex];
+      const obj = l52GarmentObj;
+      const startPos = obj.position.clone();
+      const targetPos = new THREE.Vector3(L52_WASHER_POS.x, 1.56, L52_WASHER_POS.z);
+
+      animateFlight(obj, startPos, targetPos, 560, () => {
+        l52Group.remove(obj);
+        l52GarmentObj = null;
+
+        // 蓋上洗衣機上蓋並輕微運轉震動
+        l52WasherLid.position.set(0, 1.58, -0.06);
+        l52WasherLid.rotation.x = 0;
+        playTone('spin');
+
+        const spinStart = performance.now();
+        const spinDur = 680;
+        activeAnims.push(nowTime => {
+          const t = Math.min(1, (nowTime - spinStart) / spinDur);
+          l52WasherGroup.position.x = L52_WASHER_POS.x + Math.sin(t * Math.PI * 14) * 0.045 * (1 - t);
+          if (t >= 1) {
+            l52WasherGroup.position.x = L52_WASHER_POS.x;
+            state.l5Score += 3;
+            updateScoreHUD();
+            showToast(`「${q.name}」已放入洗衣機！（+3 分）`, 'good', 1500);
+            speak(`${q.name}放進洗衣機了，加三分！`);
+
+            setTimeout(() => {
+              state.qIndex++;
+              state.isLocked = false;
+              if (state.qIndex < TOTAL_L5) {
+                setupL52Question(state.qIndex);
+              } else if (state.playAll) {
+                showTransition('level6');
+              } else {
+                showEndScreen();
+              }
+            }, 520);
+            return true;
+          }
+          return false;
+        });
+      }, 1.05);
+    }
+
+
+    // =========================================================================
+    // 8-3. 第 6 關場景：曬衣服（晒衣場背景，洗衣機/脫水機噴出 7 件，每件 +5 分）
+    // =========================================================================
+    const L6_POOL = [
+      { name: '內衣', shape: 'bra',    method: 'clip',   color: 0xf9a8d4 },
+      { name: '襪子', shape: 'sock',   method: 'clip',   color: 0xfef08a },
+      { name: '內衣', shape: 'bra',    method: 'clip',   color: 0xfbcfe8 },
+      { name: '上衣', shape: 'tshirt', method: 'hanger', color: 0x60a5fa },
+      { name: '褲子', shape: 'pants',  method: 'hanger', color: 0x334155 },
+      { name: '內褲', shape: 'briefs', method: 'hanger', color: 0xfda4af },
+      { name: '上衣', shape: 'tshirt', method: 'hanger', color: 0x34d399 }
+    ];
+
+    let l6Questions = [];
+    let l6CurrentObj = null;
+    let l6HungGroup = new THREE.Group();
+    let l6MachineGroup = null;
+    let l6Ready = false;
+    const L6_MACHINE_POS = new THREE.Vector3(-2.65, 0, 0.2);
+
+    function buildLevel6Scene() {
+      l6Group.clear();
+      l6HungGroup = new THREE.Group();
+
+      // 陽光地磚地板（晒衣場露台）
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(20, 14),
+        new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.85 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      l6Group.add(floor);
+
+      // 矮牆圍欄
+      const railWall = new THREE.Mesh(
+        new THREE.BoxGeometry(18, 1.05, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.8 })
+      );
+      railWall.position.set(0, 0.525, -2.5);
+      l6Group.add(railWall);
+
+      const railTop = new THREE.Mesh(
+        new THREE.BoxGeometry(18.2, 0.12, 0.42),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5 })
+      );
+      railTop.position.set(0, 1.1, -2.5);
+      l6Group.add(railTop);
+
+      // 太陽裝飾
+      const sun = new THREE.Mesh(
+        new THREE.SphereGeometry(0.65, 24, 24),
+        new THREE.MeshBasicMaterial({ color: 0xfde047 })
+      );
+      sun.position.set(4.5, 4.7, -5.5);
+      l6Group.add(sun);
+
+      // 晒衣架左右支柱 + 橫桿（後方）
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.6, roughness: 0.3 });
+      [-2.1, 4.1].forEach(px => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 3.6, 16), poleMat);
+        post.position.set(px, 1.8, -1.35);
+        post.castShadow = true;
+        l6Group.add(post);
+
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.14, 16), poleMat);
+        base.position.set(px, 0.07, -1.35);
+        l6Group.add(base);
+      });
+
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 6.4, 16), poleMat);
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set(1.0, 3.45, -1.35);
+      l6Group.add(bar);
+
+      const rackTagTex = makeTextTexture('晒衣架', '#0369a1', '#ffffff', 256, 88, 50);
+      const rackTag = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.3, 0.44),
+        new THREE.MeshBasicMaterial({ map: rackTagTex })
+      );
+      rackTag.position.set(1.0, 3.85, -1.32);
+      l6Group.add(rackTag);
+
+      // 左側：洗衣機/脫水機
+      l6MachineGroup = new THREE.Group();
+      l6MachineGroup.position.copy(L6_MACHINE_POS);
+
+      const mBody = new THREE.Mesh(
+        new THREE.BoxGeometry(1.55, 1.55, 1.38),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28 })
+      );
+      mBody.position.y = 0.775;
+      mBody.castShadow = true;
+      l6MachineGroup.add(mBody);
+
+      const mPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.48, 0.26, 0.18),
+        new THREE.MeshStandardMaterial({ color: 0x334155 })
+      );
+      mPanel.position.set(0, 1.4, 0.62);
+      l6MachineGroup.add(mPanel);
+
+      const mHole = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.1, 0.88),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a })
+      );
+      mHole.position.set(0, 1.56, 0);
+      l6MachineGroup.add(mHole);
+
+      const mRim = new THREE.Mesh(
+        new THREE.BoxGeometry(1.28, 0.08, 1.05),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 })
+      );
+      mRim.position.set(0, 1.55, 0);
+      l6MachineGroup.add(mRim);
+
+      const mTagTex = makeTextTexture('洗衣/脫水機', '#0284c7', '#ffffff', 320, 96, 46);
+      const mTag = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.48, 0.44),
+        new THREE.MeshBasicMaterial({ map: mTagTex })
+      );
+      mTag.position.set(0, 0.68, 0.71);
+      l6MachineGroup.add(mTag);
+
+      l6Group.add(l6MachineGroup);
+      l6Group.add(l6HungGroup);
+    }
+
+    function addHangerOrClips(garmentGroup, method) {
+      // 衣架造型（三角形上方 + 掛鉤）
+      const hookMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.7, roughness: 0.2 });
+      const hook = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 10, 20, Math.PI * 1.4), hookMat);
+      hook.position.set(0, 0.62, 0);
+      hook.rotation.z = -0.3;
+      garmentGroup.add(hook);
+
+      const barMat = new THREE.MeshStandardMaterial({ color: method === 'clip' ? 0xf97316 : 0x38bdf8, roughness: 0.4 });
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.06), barMat);
+      cross.position.set(0, 0.47, 0);
+      garmentGroup.add(cross);
+
+      if (method === 'clip') {
+        const clipMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 });
+        [-0.24, 0.24].forEach(cx => {
+          const clip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.14), clipMat);
+          clip.position.set(cx, 0.42, 0.05);
+          garmentGroup.add(clip);
+        });
+      }
+    }
+
+    function generateL6Questions() {
+      l6Questions = [...L6_POOL].sort(() => Math.random() - 0.5);
+    }
+
+    function clearL6ButtonGlow() {
+      document.getElementById('btn-l6-clip').classList.remove('hint-glow');
+      document.getElementById('btn-l6-hanger').classList.remove('hint-glow');
+    }
+
+    function setupL6Question(index) {
+      if (l6CurrentObj) {
+        l6Group.remove(l6CurrentObj);
+        l6CurrentObj = null;
+      }
+      clearL6ButtonGlow();
+      state.wrongCount = 0;
+      l6Ready = false;
+
+      const q = l6Questions[index];
+      state.camTargetX = 0.25;
+      state.camTargetY = 2.65;
+      state.camTargetZ = 6.2;
+      state.lookTarget.set(0.25, 2.05, -0.5);
+
+      document.getElementById('badge-level').textContent = `第 6 關：曬衣服（${q.name}）`;
+      document.getElementById('badge-progress').textContent = `第 ${index + 1} / ${TOTAL_L6} 件`;
+      document.getElementById('instruction-text').innerHTML =
+        `「<strong>${q.name}</strong>」要用 <strong>衣架＋衣夾</strong> 還是 <strong>衣架</strong> 晾曬？`;
+
+      // 從洗衣機/脫水機噴出動畫
+      const obj = createGarmentByShape(q, true);
+      const startPos = new THREE.Vector3(L6_MACHINE_POS.x, 1.65, L6_MACHINE_POS.z);
+      const endPos = new THREE.Vector3(0.35, 2.1, 0.95);
+      obj.position.copy(startPos);
+      obj.scale.set(0.45, 0.45, 0.45);
+      l6Group.add(obj);
+      l6CurrentObj = obj;
+
+      playTone('scrub');
+      const startTime = performance.now();
+      const duration = 680;
+      activeAnims.push(now => {
+        const t = Math.min(1, (now - startTime) / duration);
+        const ease = 1 - Math.pow(1 - t, 3);
+        obj.position.lerpVectors(startPos, endPos, ease);
+        obj.position.y += Math.sin(t * Math.PI) * 1.45;
+        obj.rotation.z = Math.sin(t * Math.PI * 2) * 0.25 * (1 - t);
+        const s = 0.45 + 0.55 * ease;
+        obj.scale.set(s, s, s);
+        if (t >= 1) {
+          obj.rotation.z = 0;
+          l6Ready = true;
+          currentPromptSpeech = `${q.name}噴出來囉，要用衣架加衣夾，還是衣架呢？`;
+          speak(currentPromptSpeech);
+          return true;
+        }
+        return false;
+      });
+
+      // 輕微震動洗衣機/脫水機
+      const mStart = performance.now();
+      activeAnims.push(now => {
+        const t = Math.min(1, (now - mStart) / 360);
+        l6MachineGroup.position.x = L6_MACHINE_POS.x + Math.sin(t * Math.PI * 8) * 0.05 * (1 - t);
+        if (t >= 1) {
+          l6MachineGroup.position.x = L6_MACHINE_POS.x;
+          return true;
+        }
+        return false;
+      });
+    }
+
+    function handleL6Choice(method) {
+      if (state.mode !== 'level6' || !l6CurrentObj || !l6Ready) return;
+      const now = performance.now();
+      if (state.isLocked || now - state.lastClickAt < 350) return;
+      state.lastClickAt = now;
+
+      ensureAudio();
+      const q = l6Questions[state.qIndex];
+      if (method === q.method) {
+        state.isLocked = true;
+        l6Ready = false;
+        clearL6ButtonGlow();
+        state.l6Score += 5;
+        updateScoreHUD();
+        playTone('good');
+
+        const methodLabel = method === 'clip' ? '衣架＋衣夾' : '衣架';
+        showToast(`答對了！「${q.name}」用${methodLabel}晾曬（+5 分）`, 'good', 1600);
+        speak(`答對了！${q.name}用${methodLabel}晾起來，加五分！`);
+
+        const obj = l6CurrentObj;
+        addHangerOrClips(obj, method);
+        const startPos = obj.position.clone();
+        // 依序掛在晒衣架上（最多 7 件排成一排）
+        const hangX = -1.45 + state.qIndex * 0.82;
+        const hangPos = new THREE.Vector3(hangX, 2.86, -1.32);
+
+        const animStart = performance.now();
+        const animDur = 640;
+        activeAnims.push(nowTime => {
+          const t = Math.min(1, (nowTime - animStart) / animDur);
+          const ease = 1 - Math.pow(1 - t, 3);
+          obj.position.lerpVectors(startPos, hangPos, ease);
+          obj.position.y += Math.sin(t * Math.PI) * 0.5;
+          const sc = 1 - 0.34 * ease;
+          obj.scale.set(sc, sc, sc);
+          if (t >= 1) {
+            l6Group.remove(obj);
+            l6HungGroup.add(obj);
+            l6CurrentObj = null;
+
+            setTimeout(() => {
+              state.qIndex++;
+              state.isLocked = false;
+              if (state.qIndex < TOTAL_L6) {
+                setupL6Question(state.qIndex);
+              } else {
+                showEndScreen();
+              }
+            }, 520);
+            return true;
+          }
+          return false;
+        });
+      } else {
+        state.wrongCount++;
+        playTone('hint');
+        const rightLabel = q.method === 'clip' ? '衣架＋衣夾' : '衣架';
+        const reason = q.method === 'clip'
+          ? '內衣和襪子要用衣架加衣夾才不會掉喔！'
+          : '上衣、褲子和內褲用衣架晾曬就可以了！';
+        showToast(`${reason} 再試一次！`, 'hint', 2200);
+        speak(`${q.name}要用${rightLabel}，${reason}`);
+        animateShake(l6CurrentObj);
+
+        if (state.wrongCount >= 2) {
+          document.getElementById(q.method === 'clip' ? 'btn-l6-clip' : 'btn-l6-hanger').classList.add('hint-glow');
+        }
+      }
+    }
+
+    // =========================================================================
+    // 9. 動畫佇列
+    // =========================================================================
+    let activeAnims = [];
+
+    function animateFlight(obj, startPos, endPos, durationMs, onDone, arcHeight = 1.0) {
+      const startTime = performance.now();
+      activeAnims.push(now => {
+        const t = Math.min(1, (now - startTime) / durationMs);
+        const ease = 1 - Math.pow(1 - t, 3);
+        obj.position.lerpVectors(startPos, endPos, ease);
+        obj.position.y += Math.sin(t * Math.PI) * arcHeight;
+        if (t >= 1) {
+          if (onDone) onDone();
+          return true;
+        }
+        return false;
+      });
+    }
+
+    function animateShake(obj, durationMs = 380) {
+      if (!obj) return;
+      const originX = obj.position.x;
+      const startTime = performance.now();
+      activeAnims.push(now => {
+        const t = Math.min(1, (now - startTime) / durationMs);
+        obj.position.x = originX + Math.sin(t * Math.PI * 5) * 0.1 * (1 - t);
+        if (t >= 1) {
+          obj.position.x = originX;
+          return true;
+        }
+        return false;
+      });
+    }
+
+    // =========================================================================
+    // 10. 點擊互動與鍵盤操作
+    // =========================================================================
+    function handleTap(clientX, clientY) {
+      if (!['level1', 'level2', 'level3', 'level4', 'level5_1', 'level5_2'].includes(state.mode)) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      if (state.mode === 'level3') {
+        const hits = raycaster.intersectObjects(l3Interactive, false);
+        if (hits.length) handleL3Choice(hits[0].object.userData.choice);
+        return;
+      }
+
+      if (state.mode === 'level5_1') {
+        if (raycaster.intersectObject(l5GarmentHit, false).length) {
+          handleL5Scrub();
+          return;
+        }
+        if (raycaster.intersectObject(l5SpinHit, false).length) {
+          handleL5Spin();
+          return;
+        }
+        return;
+      }
+
+      if (state.mode === 'level5_2') {
+        if (raycaster.intersectObject(l52GarmentHit, false).length ||
+            raycaster.intersectObject(l52WasherHit, false).length) {
+          handleL52PutInWasher();
+          return;
+        }
+        return;
+      }
+
+      const now = performance.now();
+      if (state.isLocked || now - state.lastClickAt < 350) return;
+      state.lastClickAt = now;
+      ensureAudio();
+
+      if (state.mode === 'level1') {
+        const hits = raycaster.intersectObjects(l1Interactive, false);
+        if (!hits.length) return;
+        const data = hits[0].object.userData;
+        const isCorrect = data.colorType === state.targetType;
+
+        if (isCorrect) {
+          state.isLocked = true;
+          state.l1Score += 2;
+          updateScoreHUD();
+          playTone('good');
+          const colorLabel = data.colorType === 'light' ? '淺色' : '深色';
+          showToast(`答對了！這是${colorLabel}衣服（+2 分）`, 'good', 1600);
+          speak(`答對了！這是${colorLabel}衣服，加兩分！`);
+          l1GlowRing.visible = false;
+
+          const g = data.parentGroup;
+          const startPos = g.position.clone();
+          const basketWorld = new THREE.Vector3();
+          basketGroup.getWorldPosition(basketWorld);
+          basketWorld.y += 0.1;
+
+          animateFlight(g, startPos, basketWorld, 620, () => {
+            g.visible = false;
+            const mini = new THREE.Mesh(
+              new THREE.BoxGeometry(0.42, 0.08, 0.28),
+              new THREE.MeshStandardMaterial({ color: data.colorHex, roughness: 0.85 })
+            );
+            mini.position.set((Math.random() - 0.5) * 0.12, -0.08 + state.qIndex * 0.055, (Math.random() - 0.5) * 0.08);
+            mini.rotation.y = (Math.random() - 0.5) * 0.3;
+            basketClothesInside.add(mini);
+
+            setTimeout(() => {
+              state.qIndex++;
+              state.isLocked = false;
+              if (state.qIndex < TOTAL_Q) {
+                setupL1Question(state.qIndex);
+              } else if (state.playAll) {
+                showTransition('level2');
+              } else {
+                showEndScreen();
+              }
+            }, 650);
+          }, 0.9);
+        } else {
+          state.wrongCount++;
+          playTone('hint');
+          const wrongLabel = data.colorType === 'light' ? '淺色' : '深色';
+          const wantLabel = state.targetType === 'light' ? '淺色' : '深色';
+          showToast(`這件是${wrongLabel}衣服喔，請找${wantLabel}的！`, 'hint', 1900);
+          speak(`這件是${wrongLabel}衣服喔，我們要找的是${wantLabel}衣服，再試一次！`);
+          animateShake(data.parentGroup);
+
+          if (state.wrongCount >= 2) {
+            const targetHit = l1Interactive.find(h => h.userData.colorType === state.targetType);
+            if (targetHit) {
+              const p = targetHit.userData.parentGroup.position;
+              l1GlowRing.position.set(p.x, 0.025, p.z);
+              l1GlowRing.visible = true;
+            }
+          }
+        }
+      } else if (state.mode === 'level2') {
+        const hits = raycaster.intersectObjects(l2Interactive, false);
+        if (!hits.length) return;
+        const data = hits[0].object.userData;
+
+        if (data.isBulge) {
+          state.isLocked = true;
+          state.l2Score += 2;
+          updateScoreHUD();
+          playTone('good');
+          showToast(`找對了！挑出「${data.itemName}」（+2 分）`, 'good', 1700);
+          speak(`找對了！口袋裡有${data.itemName}，已經挑出來囉，加兩分！`);
+          l2GlowRing.visible = false;
+
+          if (data.bulgeMesh) data.bulgeMesh.scale.set(0.01, 0.01, 0.01);
+          const itemObj = makePocketItemMesh(data.itemName, data.itemColor);
+          const worldStart = new THREE.Vector3();
+          data.pGroup.getWorldPosition(worldStart);
+          itemObj.position.copy(worldStart);
+          l2TrayItems.add(itemObj);
+
+          const traySlot = new THREE.Vector3(
+            1.18 + (state.qIndex % 3) * 0.2,
+            1.08,
+            0.08 + Math.floor(state.qIndex / 3) * 0.22
+          );
+
+          animateFlight(itemObj, worldStart, traySlot, 720, () => {
+            setTimeout(() => {
+              state.qIndex++;
+              state.isLocked = false;
+              if (state.qIndex < TOTAL_Q) {
+                setupL2Question(state.qIndex);
+              } else if (state.playAll) {
+                showTransition('level3');
+              } else {
+                showEndScreen();
+              }
+            }, 700);
+          }, 0.85);
+        } else {
+          state.wrongCount++;
+          playTone('hint');
+          showToast(`這個口袋平平的，沒有東西喔！再找找看！`, 'hint', 1800);
+          speak('這個口袋平平的，沒有東西喔，再看看別的口袋！');
+          animateShake(data.pGroup);
+
+          if (state.wrongCount >= 2) {
+            const targetHit = l2Interactive.find(h => h.userData.isBulge);
+            if (targetHit) {
+              const wp = new THREE.Vector3();
+              targetHit.userData.pGroup.getWorldPosition(wp);
+              l2GlowRing.position.copy(wp);
+              l2GlowRing.position.y += 0.12;
+              l2GlowRing.rotation.x = -Math.PI / 2 + 0.16;
+              l2GlowRing.visible = true;
+            }
+          }
+        }
+      } else if (state.mode === 'level4') {
+        const activeStains = l4StainHits.filter(h => !h.userData.cleaned);
+        const hits = raycaster.intersectObjects(activeStains, false);
+        if (hits.length) {
+          const hit = hits[0].object;
+          hit.userData.cleaned = true;
+          state.isLocked = true;
+          l4GlowRing.visible = false;
+          playTone('scrub');
+          animatePenScrub(hit);
+          return;
+        }
+        const clothHits = raycaster.intersectObjects(l4ClothHits, false);
+        if (clothHits.length) {
+          state.wrongCount++;
+          playTone('hint');
+          showToast(`這裡是乾淨的喔，找找看有顏色的髒污！`, 'hint', 1600);
+          speak('這裡是乾淨的喔，找找看衣服上有顏色的髒污！');
+          if (state.wrongCount >= 2 && activeStains.length) {
+            const wp = new THREE.Vector3();
+            activeStains[0].userData.stainGroup.getWorldPosition(wp);
+            l4GlowRing.position.copy(wp);
+            l4GlowRing.position.y += 0.05;
+            l4GlowRing.rotation.x = -Math.PI / 2 + 0.16;
+            l4GlowRing.visible = true;
+          }
+        }
+      }
+    }
+
+    renderer.domElement.addEventListener('pointerdown', e => handleTap(e.clientX, e.clientY));
+
+    window.addEventListener('keydown', e => {
+      if (state.mode === 'level3') {
+        if (e.key === 'ArrowLeft') handleL3Choice('hand');
+        if (e.key === 'ArrowRight') handleL3Choice('machine');
+      } else if (state.mode === 'level6') {
+        if (e.key === 'ArrowLeft') handleL6Choice('clip');
+        if (e.key === 'ArrowRight') handleL6Choice('hanger');
+      }
+    });
+
+    // =========================================================================
+    // 11. 流程切換
+    // =========================================================================
+    function updateScoreHUD() {
+      const score = state.mode === 'level1' ? state.l1Score
+        : state.mode === 'level2' ? state.l2Score
+        : state.mode === 'level3' ? state.l3Score
+        : state.mode === 'level4' ? state.l4Score
+        : state.mode === 'level6' ? state.l6Score
+        : state.l5Score;
+      document.getElementById('badge-score').textContent = `⭐ ${score} 分`;
+    }
+
+    function hideAllOverlays() {
+      document.getElementById('screen-start').classList.add('hidden');
+      document.getElementById('screen-next').classList.add('hidden');
+      document.getElementById('screen-end').classList.add('hidden');
+      document.getElementById('l3-controls').style.display = 'none';
+      document.getElementById('l5-controls').style.display = 'none';
+      document.getElementById('l52-controls').style.display = 'none';
+      document.getElementById('l6-controls').style.display = 'none';
+    }
+
+    function setSceneVisibility(active) {
+      l1Group.visible = active === 'l1';
+      l2Group.visible = active === 'l2';
+      l3Group.visible = active === 'l3';
+      l4Group.visible = active === 'l4';
+      l5Group.visible = active === 'l5';
+      l52Group.visible = active === 'l52';
+      l6Group.visible = active === 'l6';
+      basketGroup.visible = active === 'l1';
+    }
+
+    function goHome() {
+      state.mode = 'home';
+      state.isLocked = false;
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      hideAllOverlays();
+      document.getElementById('hud').style.display = 'none';
+      document.getElementById('screen-start').classList.remove('hidden');
+      setSceneVisibility('l1');
+      basketGroup.visible = false;
+      scene.background = new THREE.Color(0xebe4d8);
+      setBestScore(0);
+    }
+
+    function startLevel1(playAll) {
+      ensureAudio();
+      state.playAll = playAll;
+      state.singleStage = 'level1';
+      state.mode = 'level1';
+      state.qIndex = 0;
+      state.l1Score = 0; state.l2Score = 0; state.l3Score = 0; state.l4Score = 0; state.l5Score = 0; state.l6Score = 0;
+      state.isLocked = false;
+      basketClothesInside.clear();
+      l2TrayItems.clear();
+      hideAllOverlays();
+      document.getElementById('hud').style.display = 'flex';
+      setSceneVisibility('l1');
+      scene.background = new THREE.Color(0xebe4d8);
+      updateScoreHUD();
+      setupL1Question(0);
+    }
+
+    function startLevel2(standalone = false) {
+      ensureAudio();
+      if (standalone) {
+        state.playAll = false;
+        state.singleStage = 'level2';
+        state.l1Score = 0; state.l3Score = 0; state.l4Score = 0; state.l5Score = 0;
+      }
+      state.mode = 'level2';
+      state.qIndex = 0;
+      state.l2Score = 0;
+      state.isLocked = false;
+      l2TrayItems.clear();
+      hideAllOverlays();
+      document.getElementById('hud').style.display = 'flex';
+      setSceneVisibility('l2');
+      scene.background = new THREE.Color(0xe2eef7);
+      updateScoreHUD();
+      setupL2Question(0);
+    }
+
+    function startLevel3(standalone = false) {
+      ensureAudio();
+      if (standalone) {
+        state.playAll = false;
+        state.singleStage = 'level3';
+        state.l1Score = 0; state.l2Score = 0; state.l4Score = 0; state.l5Score = 0;
+      }
+      state.mode = 'level3';
+      state.qIndex = 0;
+      state.l3Score = 0;
+      state.isLocked = false;
+      generateL3Questions();
+      hideAllOverlays();
+      document.getElementById('hud').style.display = 'flex';
+      document.getElementById('l3-controls').style.display = 'flex';
+      setSceneVisibility('l3');
+      scene.background = new THREE.Color(0xdbeafe);
+      updateScoreHUD();
+      setupL3Question(0);
+    }
+
+    function startLevel4(standalone = false) {
+      ensureAudio();
+      if (standalone) {
+        state.playAll = false;
+        state.singleStage = 'level4';
+        state.l1Score = 0; state.l2Score = 0; state.l3Score = 0; state.l5Score = 0;
+      }
+      state.mode = 'level4';
+      state.qIndex = 0;
+      state.l4Score = 0;
+      state.isLocked = false;
+      hideAllOverlays();
+      document.getElementById('hud').style.display = 'flex';
+      setSceneVisibility('l4');
+      scene.background = new THREE.Color(0xe0f2fe);
+      updateScoreHUD();
+      setupL4Question(0);
+    }
+
+    function startLevel5(standalone = false) {
+      ensureAudio();
+      if (standalone) {
+        state.playAll = false;
+        state.singleStage = 'level5_1';
+        state.l1Score = 0; state.l2Score = 0; state.l3Score = 0; state.l4Score = 0;
+      }
+      state.mode = 'level5_1';
+      state.l5Branch = '5-1';
+      state.qIndex = 0;
+      state.l5Score = 0;
+      state.isLocked = false;
+      hideAllOverlays();
+      document.getElementById('hud').style.display = 'flex';
+      document.getElementById('l5-controls').style.display = 'flex';
+      setSceneVisibility('l5');
+      scene.background = new THREE.Color(0xdbeafe);
+      updateScoreHUD();
+      setupL5Question(0);
+    }
+
+    function startLevel52(standalone = false) {
+      ensureAudio();
+      if (standalone) {
+        state.playAll = false;
+        state.singleStage = 'level5_2';
+        state.l1Score = 0; state.l2Score = 0; state.l3Score = 0; state.l4Score = 0;
+      }
+      state.mode = 'level5_2';
+      state.l5Branch = '5-2';
+      state.qIndex = 0;
+      state.l5Score = 0;
+      state.isLocked = false;
+      hideAllOverlays();
+      document.getElementById('hud').style.display = 'flex';
+      document.getElementById('l52-controls').style.display = 'flex';
+      setSceneVisibility('l52');
+      scene.background = new THREE.Color(0xe2eef7);
+      updateScoreHUD();
+      setupL52Question(0);
+    }
+
+    function startLevel6(standalone = false) {
+      ensureAudio();
+      if (standalone) {
+        state.playAll = false;
+        state.singleStage = 'level6';
+        state.l1Score = 0; state.l2Score = 0; state.l3Score = 0; state.l4Score = 0; state.l5Score = 0;
+      }
+      state.mode = 'level6';
+      state.qIndex = 0;
+      state.l6Score = 0;
+      state.isLocked = false;
+      l6HungGroup.clear();
+      generateL6Questions();
+      hideAllOverlays();
+      document.getElementById('hud').style.display = 'flex';
+      document.getElementById('l6-controls').style.display = 'flex';
+      setSceneVisibility('l6');
+      scene.background = new THREE.Color(0xbae6fd);
+      updateScoreHUD();
+      setupL6Question(0);
+    }
+
+    function showTransition(nextStage) {
+      state.mode = 'transition';
+      state.nextStage = nextStage;
+      playTone('win');
+      document.getElementById('hud').style.display = 'none';
+      document.getElementById('l3-controls').style.display = 'none';
+      document.getElementById('l5-controls').style.display = 'none';
+      document.getElementById('l52-controls').style.display = 'none';
+      document.getElementById('l6-controls').style.display = 'none';
+
+      const singleNextBtn = document.getElementById('btn-go-next');
+      const choiceRow = document.getElementById('l5-choice-row');
+      singleNextBtn.style.display = 'flex';
+      choiceRow.classList.remove('show');
+
+      if (nextStage === 'level2') {
+        document.getElementById('next-title').textContent = '🎉 第 1 關完成！';
+        document.getElementById('next-score-detail').textContent = `走廊收衣得分：${state.l1Score} / 10 分`;
+        document.getElementById('next-desc').innerHTML = '接下來到 <strong>洗衣房</strong> 檢查衣服口袋，把有東西（隆起）的口袋挑出來！';
+        singleNextBtn.textContent = '➡ 前往第 2 關：口袋檢查';
+        speak(`第一關完成！你得到${state.l1Score}分，接下來前往洗衣房檢查口袋！`);
+      } else if (nextStage === 'level3') {
+        document.getElementById('next-title').textContent = '🎉 第 2 關完成！';
+        document.getElementById('next-score-detail').textContent = `口袋檢查得分：${state.l2Score} / 10 分`;
+        document.getElementById('next-desc').innerHTML = '接下來在長條洗手台前，把落下來的衣物放進 <strong>手洗盆</strong> 或 <strong>洗衣機</strong>！';
+        singleNextBtn.textContent = '➡ 前往第 3 關：手洗／機洗分類';
+        speak(`第二關完成！你得到${state.l2Score}分，接下來前往第 3 關分辨手洗跟機洗！`);
+      } else if (nextStage === 'level4') {
+        document.getElementById('next-title').textContent = '🎉 第 3 關完成！';
+        document.getElementById('next-score-detail').textContent = `手洗／機洗分類得分：${state.l3Score} / 10 分`;
+        document.getElementById('next-desc').innerHTML = '接下來在洗衣房用 <strong>衣物去漬筆</strong> 清除 10 件衣服上的髒污！';
+        singleNextBtn.textContent = '➡ 前往第 4 關：衣物去漬';
+        speak(`第三關完成！你得到${state.l3Score}分，接下來前往第 4 關，用去漬筆清除衣服上的髒污！`);
+      } else if (nextStage === 'level5_1') {
+        document.getElementById('next-title').textContent = '🎉 第 4 關完成！請選擇第 5 關';
+        document.getElementById('next-score-detail').textContent = `衣物去漬得分：${state.l4Score} / 20 分`;
+        document.getElementById('next-desc').innerHTML = '請選擇要練習 <strong>第 5-1 關（手洗衣物）</strong> 還是 <strong>第 5-2 關（機洗衣物）</strong>（皆為 5 件／滿分 15 分）：';
+        singleNextBtn.style.display = 'none';
+        choiceRow.classList.add('show');
+        speak(`第四關完成！你得到${state.l4Score}分，接下來請選擇要走手洗衣物，還是機洗衣物！`);
+      } else {
+        const branchLabel = state.l5Branch === '5-2' ? '5-2 關（機洗衣物）' : '5-1 關（手洗衣物）';
+        document.getElementById('next-title').textContent = `🎉 第 ${state.l5Branch === '5-2' ? '5-2' : '5-1'} 關完成！`;
+        document.getElementById('next-score-detail').textContent = `${branchLabel}得分：${state.l5Score} / 15 分`;
+        document.getElementById('next-desc').innerHTML = '最後一關！到 <strong>晒衣場</strong> 把 7 件衣服晾起來（<strong>內衣、襪子</strong>用衣架＋衣夾，<strong>上衣、褲子、內褲</strong>用衣架）。';
+        singleNextBtn.textContent = '➡ 前往第 6 關：曬衣服';
+        speak(`恭喜完成！你得到${state.l5Score}分，最後一關我們到晒衣場曬衣服！`);
+      }
+      document.getElementById('screen-next').classList.remove('hidden');
+    }
+
+    function showEndScreen() {
+      state.mode = 'end';
+      playTone('win');
+      document.getElementById('hud').style.display = 'none';
+      document.getElementById('l3-controls').style.display = 'none';
+      document.getElementById('l5-controls').style.display = 'none';
+      document.getElementById('l52-controls').style.display = 'none';
+      document.getElementById('l6-controls').style.display = 'none';
+      const detail = document.getElementById('end-score-detail');
+      if (state.playAll) {
+        const total = state.l1Score + state.l2Score + state.l3Score + state.l4Score + state.l5Score + state.l6Score;
+        setBestScore(total);
+        detail.innerHTML =
+          `第 1 關（走廊收衣）：${state.l1Score} / 10 分<br>` +
+          `第 2 關（口袋檢查）：${state.l2Score} / 10 分<br>` +
+          `第 3 關（手洗／機洗）：${state.l3Score} / 10 分<br>` +
+          `第 4 關（衣物去漬）：${state.l4Score} / 20 分<br>` +
+          `第 ${state.l5Branch === '5-2' ? '5-2 關（機洗衣物）' : '5-1 關（手洗衣物）'}：${state.l5Score} / 15 分<br>` +
+          `第 6 關（曬衣服）：${state.l6Score} / 35 分<br>` +
+          `<span style="color:#d97706; font-size:26px;">總分：${total} / 100 分</span>`;
+        speak(`全部完成！你的總分是${total}分，非常棒！`);
+      } else {
+        const single = state.singleStage === 'level1' ? state.l1Score
+          : state.singleStage === 'level2' ? state.l2Score
+          : state.singleStage === 'level3' ? state.l3Score
+          : state.singleStage === 'level4' ? state.l4Score
+          : state.singleStage === 'level6' ? state.l6Score
+          : state.l5Score;
+        const maxPts = state.singleStage === 'level4' ? 20
+          : (state.singleStage === 'level5_1' || state.singleStage === 'level5_2') ? 15
+          : state.singleStage === 'level6' ? 35
+          : 10;
+        detail.innerHTML = `本關得分：<span style="color:#d97706; font-size:26px;">${single} / ${maxPts} 分</span>`;
+        speak(`練習完成！你得到${single}分！`);
+      }
+      document.getElementById('screen-end').classList.remove('hidden');
+    }
+
+    // 綁定 UI 按鈕
+    document.getElementById('start-all').onclick = () => startLevel1(true);
+    document.getElementById('start-l1').onclick = () => startLevel1(false);
+    document.getElementById('start-l2').onclick = () => startLevel2(true);
+    document.getElementById('start-l3').onclick = () => startLevel3(true);
+    document.getElementById('start-l4').onclick = () => startLevel4(true);
+    document.getElementById('start-l5').onclick = () => startLevel5(true);
+    document.getElementById('start-l52').onclick = () => startLevel52(true);
+    document.getElementById('start-l6').onclick = () => startLevel6(true);
+    document.getElementById('btn-l6-clip').onclick = () => handleL6Choice('clip');
+    document.getElementById('btn-l6-hanger').onclick = () => handleL6Choice('hanger');
+    document.getElementById('btn-choose-51').onclick = () => startLevel5(false);
+    document.getElementById('btn-choose-52').onclick = () => startLevel52(false);
+    document.getElementById('btn-l52-put').onclick = handleL52PutInWasher;
+    document.getElementById('btn-go-next').onclick = () => {
+      if (state.nextStage === 'level2') startLevel2(false);
+      else if (state.nextStage === 'level3') startLevel3(false);
+      else if (state.nextStage === 'level4') startLevel4(false);
+      else if (state.nextStage === 'level6') startLevel6(false);
+      else startLevel5(false);
+    };
+    document.getElementById('btn-next-home').onclick = goHome;
+    document.getElementById('btn-home').onclick = goHome;
+    document.getElementById('btn-end-home').onclick = goHome;
+    document.getElementById('btn-l3-hand').onclick = () => handleL3Choice('hand');
+    document.getElementById('btn-l3-machine').onclick = () => handleL3Choice('machine');
+    document.getElementById('btn-l5-scrub').onclick = handleL5Scrub;
+    document.getElementById('btn-l5-spin').onclick = handleL5Spin;
+    document.getElementById('btn-restart').onclick = () => {
+      if (state.playAll) startLevel1(true);
+      else if (state.singleStage === 'level1') startLevel1(false);
+      else if (state.singleStage === 'level2') startLevel2(true);
+      else if (state.singleStage === 'level3') startLevel3(true);
+      else if (state.singleStage === 'level4') startLevel4(true);
+      else if (state.singleStage === 'level5_2') startLevel52(true);
+      else if (state.singleStage === 'level6') startLevel6(true);
+      else startLevel5(true);
+    };
+    document.getElementById('btn-replay').onclick = () => speak(currentPromptSpeech);
+    document.getElementById('btn-mute').onclick = e => {
+      soundEnabled = !soundEnabled;
+      e.currentTarget.textContent = soundEnabled ? '🔊 聲音開' : '🔇 已靜音';
+      if (!soundEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    };
+
+    // =========================================================================
+    // 12. 建立場景並啟動主迴圈
+    // =========================================================================
+    buildLevel1Scene();
+    buildLevel2Scene();
+    buildLevel3Scene();
+    buildLevel4Scene();
+    buildLevel5Scene();
+    buildLevel52Scene();
+    buildLevel6Scene();
+    setSceneVisibility('l1');
+    basketGroup.visible = false;
+
+    const smoothLook = new THREE.Vector3(0, 0.5, -5);
+    const clock = new THREE.Clock();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      const runningAnims = activeAnims;
+      activeAnims = [];
+      for (const fn of runningAnims) {
+        if (!fn(now)) activeAnims.push(fn);
+      }
+
+      [l1GlowRing, l2GlowRing, l3GlowRing, l4GlowRing, l5GlowRing, l52GlowRing].forEach(ring => {
+        if (ring && ring.visible) {
+          const s = 1 + Math.sin(t * 6) * 0.09;
+          ring.scale.set(s, s, 1);
+        }
+      });
+
+      if (state.mode === 'level3' && l3FallingObj && !l3FallingState.settling) {
+        if (l3FallingState.y > 2.35) {
+          l3FallingState.y -= 0.011;
+          l3FallingObj.position.y = l3FallingState.y;
+        } else {
+          l3FallingObj.position.y = 2.35 + Math.sin(t * 3.5) * 0.08;
+        }
+      }
+
+      if (state.mode === 'home') {
+        camera.position.set(Math.sin(t * 0.35) * 0.6, 1.7, 1.5);
+        camera.lookAt(0, 0.9, -6);
+      } else {
+        camera.position.x += (state.camTargetX - camera.position.x) * 0.08;
+        camera.position.y += (state.camTargetY - camera.position.y) * 0.08;
+        camera.position.z += (state.camTargetZ - camera.position.z) * 0.06;
+        smoothLook.lerp(state.lookTarget, 0.08);
+        camera.lookAt(smoothLook);
+
+        if (basketGroup.visible) {
+          const dist = Math.abs(state.camTargetZ - camera.position.z);
+          basketGroup.position.y = -0.58 + Math.sin(t * (dist > 0.2 ? 9 : 2.2)) * (dist > 0.2 ? 0.025 : 0.008);
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
